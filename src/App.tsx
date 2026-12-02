@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 
 type Mode = 'tutorial' | 'follow' | 'score' | 'free';
+type TonePreset = 'warm-grand' | 'electro-swing';
 type NoteEvent = { id: number; midi: number; name: string; time: number; duration: number; velocity: number; track: string };
 type PedalEvent = { time: number; value: number };
 type Song = { name: string; duration: number; bpm: number; notes: NoteEvent[]; tracks: string[]; pedalEvents: PedalEvent[] };
@@ -133,11 +134,15 @@ function App() {
   const [audioStatus, setAudioStatus] = useState('Preparing grand piano…');
   const [message, setMessage] = useState('Load a MIDI file to begin your session');
   const [speed, setSpeed] = useState(1);
+  const [tonePreset, setTonePreset] = useState<TonePreset>('warm-grand');
   const [showTracks, setShowTracks] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const synth = useRef<Tone.PolySynth | null>(null);
   const piano = useRef<Piano | null>(null);
   const reverb = useRef<Tone.Reverb | null>(null);
+  const electroReverb = useRef<Tone.Reverb | null>(null);
+  const warmRoomReturn = useRef<Tone.Gain | null>(null);
+  const electroRoomReturn = useRef<Tone.Gain | null>(null);
   const echoDelay = useRef<Tone.FeedbackDelay | null>(null);
   const toneEq = useRef<Tone.EQ3 | null>(null);
   const glueCompressor = useRef<Tone.Compressor | null>(null);
@@ -195,26 +200,32 @@ function App() {
       knee: 12,
     });
     const dry = new Tone.Gain(0.92).toDestination();
-    const roomBus = new Tone.Gain(0.1).toDestination();
+    const warmRoomBus = new Tone.Gain(0.1).toDestination();
+    const electroRoomBus = new Tone.Gain(0).toDestination();
     const delayBus = new Tone.Gain(0.035).toDestination();
     const room = new Tone.Reverb({ decay: 3.4, preDelay: 0.03, wet: 1 });
-    // Tone.Filter requires a negative slope; -12 dB/oct gives a gentle, dark reverb roll-off.
+    const electroRoom = new Tone.Reverb({ decay: 1.0, preDelay: 0.008, wet: 1 });
     const roomFilter = new Tone.Filter(3500, 'lowpass', -12);
+    const electroRoomFilter = new Tone.Filter(10000, 'lowpass', -12);
     const delay = new Tone.FeedbackDelay({ delayTime: 0.28, feedback: 0.16, wet: 1 });
-    // Keep the reverb return darker than the direct piano for a soft wooden-room bloom.
     room.connect(roomFilter);
-    roomFilter.connect(roomBus);
+    roomFilter.connect(warmRoomBus);
+    electroRoom.connect(electroRoomFilter);
+    electroRoomFilter.connect(electroRoomBus);
     delay.connect(delayBus);
     eq.connect(compressor);
     compressor.connect(dry);
     compressor.connect(room);
+    compressor.connect(electroRoom);
     compressor.connect(delay);
     toneEq.current = eq;
     glueCompressor.current = compressor;
     reverbFilter.current = roomFilter;
     reverb.current = room;
+    electroReverb.current = electroRoom;
+    warmRoomReturn.current = warmRoomBus;
+    electroRoomReturn.current = electroRoomBus;
     echoDelay.current = delay;
-    reverbReturn.current = roomBus;
     delayReturn.current = delayBus;
     const fallback = new Tone.PolySynth(Tone.Synth, {
       oscillator: { type: 'triangle' },
@@ -238,16 +249,22 @@ function App() {
       instrument.dispose();
       fallback.dispose();
       room.dispose();
+      electroRoom.dispose();
       roomFilter.dispose();
+      electroRoomFilter.dispose();
       delay.dispose();
       compressor.dispose();
       eq.dispose();
       dry.dispose();
-      roomBus.dispose();
+      warmRoomBus.dispose();
+      electroRoomBus.dispose();
       delayBus.dispose();
       piano.current = null;
       synth.current = null;
       reverb.current = null;
+      electroReverb.current = null;
+      warmRoomReturn.current = null;
+      electroRoomReturn.current = null;
       echoDelay.current = null;
       toneEq.current = null;
       glueCompressor.current = null;
@@ -262,9 +279,42 @@ function App() {
 
   useEffect(() => {
     const amount = echoEnabled ? echoAmount / 100 : 0;
-    if (reverbReturn.current) reverbReturn.current.gain.rampTo(amount * 0.28, 0.12);
-    if (delayReturn.current) delayReturn.current.gain.rampTo(amount * 0.14, 0.12);
-  }, [echoEnabled, echoAmount]);
+    const electro = tonePreset === 'electro-swing';
+    warmRoomReturn.current?.gain.rampTo(electro ? 0 : amount * 0.28, 0.12);
+    electroRoomReturn.current?.gain.rampTo(electro ? amount * 0.15 : 0, 0.12);
+    if (delayReturn.current) delayReturn.current.gain.rampTo(electro ? amount * 0.025 : amount * 0.14, 0.12);
+  }, [echoEnabled, echoAmount, tonePreset]);
+
+  useEffect(() => {
+    const eq = toneEq.current;
+    const compressor = glueCompressor.current;
+    if (!eq || !compressor) return;
+    if (tonePreset === 'electro-swing') {
+      eq.low.value = -2.5;
+      eq.lowFrequency.value = 250;
+      eq.mid.value = 3;
+      eq.midFrequency.value = 3000;
+      eq.high.value = -2;
+      eq.highFrequency.value = 10000;
+      compressor.attack.value = 0.012;
+      compressor.ratio.value = 3.5;
+      compressor.release.value = 0.1;
+      compressor.threshold.value = -18;
+      compressor.knee.value = 8;
+    } else {
+      eq.low.value = 2;
+      eq.lowFrequency.value = 200;
+      eq.mid.value = 1.5;
+      eq.midFrequency.value = 1000;
+      eq.high.value = -2.5;
+      eq.highFrequency.value = 6500;
+      compressor.attack.value = 0.035;
+      compressor.ratio.value = 2;
+      compressor.release.value = 0.25;
+      compressor.threshold.value = -20;
+      compressor.knee.value = 12;
+    }
+  }, [tonePreset]);
 
   const stopClock = useCallback(() => {
     cancelAnimationFrame(rafRef.current);
@@ -320,13 +370,12 @@ function App() {
     }
   }, [stopClock]);
 
-  // MIDI velocity is gently curved and varied by a tiny amount so repeated arpeggios
-  // breathe naturally while favoring the warmer, quieter Salamander sample layers.
   const shapeVelocity = useCallback((rawVelocity: number) => {
     const normalized = Math.max(0.02, Math.min(1, rawVelocity));
-    const microVariation = 1 + (Math.random() * 0.036 - 0.018); // ±1.8%, intentionally subtle
+    if (tonePreset === 'electro-swing') return Math.max(0.35, Math.min(1, Math.pow(normalized, 0.75)));
+    const microVariation = 1 + (Math.random() * 0.036 - 0.018);
     return Math.max(0.025, Math.min(1, Math.pow(normalized, 1.3) * microVariation));
-  }, []);
+  }, [tonePreset]);
 
   const playSound = useCallback(async (midi: number, velocity = 0.8) => {
     await Tone.start();
@@ -585,7 +634,7 @@ function App() {
           <section className="piano-panel">
             <div className="panel-toolbar">
               <div className="track-title"><div className="track-dot" /><div><strong>{song?.name ?? 'Waiting for a MIDI file'}</strong><span>{song ? message : 'Load a MIDI file to see notes fall in real time'}</span></div></div>
-              <div className="panel-controls"><button className={`pedal-toggle ${sustainPedal ? 'pedal-on' : ''}`} onClick={() => { const next = !sustainPedal; setSustainPedal(next); if (next) piano.current?.pedalDown(); else piano.current?.pedalUp(); }} title="Toggle sustain pedal"><span>PEDAL</span></button><button className={`echo-toggle ${echoEnabled ? 'echo-on' : ''}`} onClick={() => setEchoEnabled(v => !v)} title={echoEnabled ? 'Turn off sustain echo' : 'Turn on sustain echo'}><AudioLines size={13} /><span>ECHO</span></button><label className="echo-level" title="Echo amount"><input aria-label="Echo amount" type="range" min="0" max="100" value={echoAmount} onChange={e => setEchoAmount(Number(e.target.value))} /><span>{echoAmount}%</span></label><span className="audio-status">{audioStatus}</span><span className="mono">{fmtTime(position)} <i>/</i> {fmtTime(song?.duration ?? 0)}</span><button className="icon-button small" onClick={() => setMuted(v => !v)}>{muted ? <VolumeX size={15} /> : <Volume2 size={15} />}</button></div>
+              <div className="panel-controls"><label className="tone-preset-control" title="Choose piano tone"><span>TONE</span><select aria-label="Piano tone preset" value={tonePreset} onChange={e => setTonePreset(e.target.value as TonePreset)}><option value="warm-grand">Warm Grand</option><option value="electro-swing">Electro Swing</option></select></label><button className={`pedal-toggle ${sustainPedal ? 'pedal-on' : ''}`} onClick={() => { const next = !sustainPedal; setSustainPedal(next); if (next) piano.current?.pedalDown(); else piano.current?.pedalUp(); }} title="Toggle sustain pedal"><span>PEDAL</span></button><button className={`echo-toggle ${echoEnabled ? 'echo-on' : ''}`} onClick={() => setEchoEnabled(v => !v)} title={echoEnabled ? 'Turn off sustain echo' : 'Turn on sustain echo'}><AudioLines size={13} /><span>ECHO</span></button><label className="echo-level" title="Echo amount"><input aria-label="Echo amount" type="range" min="0" max="100" value={echoAmount} onChange={e => setEchoAmount(Number(e.target.value))} /><span>{echoAmount}%</span></label><span className="audio-status">{audioStatus}</span><span className="mono">{fmtTime(position)} <i>/</i> {fmtTime(song?.duration ?? 0)}</span><button className="icon-button small" onClick={() => setMuted(v => !v)}>{muted ? <VolumeX size={15} /> : <Volume2 size={15} />}</button></div>
             </div>
             <div className="roll-wrap">
               <div className="roll-grid">
