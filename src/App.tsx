@@ -3,8 +3,8 @@ import { Midi } from '@tonejs/midi';
 import { Piano } from 'd-piano';
 import * as Tone from 'tone';
 import {
-  AudioLines, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, Clock3,
-  FileAudio, FileMusic, Gauge, GraduationCap, Headphones, Keyboard, Music2, Pause, Play,
+  AudioLines, ChevronDown, ChevronRight, CircleHelp, Clock3,
+  FileMusic, Gauge, GraduationCap, Headphones, Keyboard, Music2, Pause, Play,
   Plus, RotateCcw, Settings2, SkipBack, SkipForward, Sparkles, Target,
   Volume2, VolumeX, X,
 } from 'lucide-react';
@@ -479,7 +479,7 @@ function App() {
     if (piano.current?.loaded) {
       piano.current.keyDown({ note: toneNoteName(midi), velocity: shapedVelocity });
     } else {
-      synth.current?.triggerAttackRelease(Tone.Frequency(midi, 'midi'), 0.42, Tone.now(), shapedVelocity);
+      synth.current?.triggerAttackRelease(toneNoteName(midi), 0.42, Tone.now(), shapedVelocity);
     }
   }, [shapeVelocity]);
 
@@ -603,7 +603,7 @@ function App() {
                 piano.current.keyDown({ note: noteNameForAudio, time: audioTime, velocity: shapeVelocity(note.velocity) });
                 piano.current.keyUp({ note: noteNameForAudio, time: audioTime + Math.max(0.08, note.duration) });
               } else {
-                synth.current?.triggerAttackRelease(Tone.Frequency(note.midi, 'midi'), Math.max(0.08, note.duration), audioTime, shapeVelocity(note.velocity));
+                synth.current?.triggerAttackRelease(toneNoteName(note.midi), Math.max(0.08, note.duration), audioTime, shapeVelocity(note.velocity));
               }
             }, note.time);
           }
@@ -691,7 +691,7 @@ function App() {
       judgementIndexRef.current = lowerBound(song.notes, value - 0.25);
       pedalIndexRef.current = song.pedalEvents.findIndex(event => event.time >= value);
       if (pedalIndexRef.current < 0) pedalIndexRef.current = song.pedalEvents.length;
-      const pedalHeld = song.pedalEvents.slice(0, pedalIndexRef.current).reduce((held, event) => event.value >= 0.5, false);
+      const pedalHeld = (song.pedalEvents.slice(0, pedalIndexRef.current).at(-1)?.value ?? 0) >= 0.5;
       if (pedalHeld) piano.current?.pedalDown(); else piano.current?.pedalUp();
       setSustainPedal(pedalHeld);
     }
@@ -809,7 +809,7 @@ function App() {
                 {visibleKeys.filter(n => !isBlack(n)).map(midi => {
                   const active = pressed.has(midi) || tutorialMidi.has(midi);
                   const map = keyboardMap.get(midi);
-                  return <button key={midi} title={`${noteName(midi)} · ${map ? `${map.shifted ? 'Shift + ' : ''}${keyLabel(map.code)}` : 'No laptop mapping'}`} className={`piano-key white-key ${midi >= 48 && midi <= 83 ? 'core-key' : 'outer-key'} ${midi === 60 ? 'middle-c-key' : ''} ${active ? 'key-pressed' : ''} ${activeMidi.has(midi) ? 'key-target' : ''}`} style={{ width: `${100 / keyCount}%` }} onPointerDown={e => { e.preventDefault(); void pressNote(midi); }} onPointerUp={() => releaseNote(midi)} onPointerLeave={() => releaseNote(midi)}><span className="key-note">{noteName(midi)}</span><span className="key-letter">{map ? `${map.shifted ? '⇧' : ''}${keyLabel(map.code)}` : ''}</span></button>;
+                  return <button key={midi} title={`${noteName(midi)} · ${map ? `${map.layer === 'shift' ? 'Shift + ' : ''}${keyLabel(map.code)}` : 'No laptop mapping'}`} className={`piano-key white-key ${midi >= 48 && midi <= 83 ? 'core-key' : 'outer-key'} ${midi === 60 ? 'middle-c-key' : ''} ${active ? 'key-pressed' : ''} ${activeMidi.has(midi) ? 'key-target' : ''}`} style={{ width: `${100 / keyCount}%` }} onPointerDown={e => { e.preventDefault(); void pressNote(midi); }} onPointerUp={() => releaseNote(midi)} onPointerLeave={() => releaseNote(midi)}><span className="key-note">{noteName(midi)}</span><span className="key-letter">{map ? `${map.layer === 'shift' ? '⇧' : ''}${keyLabel(map.code)}` : ''}</span></button>;
                 })}
                 {visibleKeys.filter(n => isBlack(n)).map(midi => {
                   const prevWhite = visibleKeys.filter(n => !isBlack(n) && n < midi).length;
