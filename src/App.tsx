@@ -11,11 +11,11 @@ import {
 
 type Mode = 'tutorial' | 'follow' | 'score' | 'free';
 type TonePreset = 'warm-grand' | 'electro-swing';
-type NoteEvent = { id: number; midi: number; name: string; time: number; duration: number; velocity: number; track: string };
+type NoteEvent = { id: number; midi: number; name: string; time: number; duration: number; velocity: number; track: string; trackId: string };
 type PedalEvent = { time: number; value: number };
 type TrackRole = 'piano' | 'band' | 'mute';
 type MidiTrackInfo = { id: string; name: string; instrumentName: string; programNumber: number; family: string; percussion: boolean; channel: number; noteCount: number; defaultRole: TrackRole };
-type Song = { name: string; duration: number; bpm: number; notes: NoteEvent[]; backingNotes: NoteEvent[]; tracks: MidiTrackInfo[]; pedalEvents: PedalEvent[] };
+type Song = { name: string; duration: number; bpm: number; notes: NoteEvent[]; backingNotes: NoteEvent[]; allNotes: NoteEvent[]; tracks: MidiTrackInfo[]; pedalEvents: PedalEvent[] };
 type HitState = 'hit' | 'miss' | 'pending';
 
 const LOW = 21;
@@ -151,7 +151,7 @@ function parseMidi(buffer: ArrayBuffer, fileName: string): Song {
     name: fileName.replace(/\\.(mid|midi)$/i, ''),
     duration: Math.max(midi.duration, last),
     bpm: Math.round(midi.header.tempos[0]?.bpm ?? 120),
-    notes, backingNotes, tracks, pedalEvents,
+    notes, backingNotes, allNotes, tracks, pedalEvents,
   };
 }
 
@@ -455,8 +455,8 @@ function App() {
       else drumNoise.current?.triggerAttackRelease('16n', audioTime, velocity * 0.72);
       return;
     }
-    const bass = /bass/i.test(track?.family || track?.instrumentName || track?.name || '') || note.midi < 48;
     const pitch = Tone.Frequency(note.midi, 'midi');
+    bandSynth.current?.set({ oscillator: { type: /string|synth pad|choir/i.test(track?.family || '') ? 'sine' : 'triangle' } });
     bandSynth.current?.triggerAttackRelease(pitch, Math.max(0.08, Math.min(note.duration, 2.5)), audioTime, velocity);
   }, [song, trackRoles]);
 
@@ -788,7 +788,7 @@ function App() {
             <label className="band-volume"><span>BACKING BAND VOLUME</span><input aria-label="Backing band volume" type="range" min="0" max="100" value={backingVolume} onChange={e => setBackingVolume(Number(e.target.value))} /><b>{backingVolume}%</b></label>
             {song?.tracks.length ? song.tracks.map(track => <div className="mixer-track" key={track.id}>
               <div className="mixer-track-name"><i className={track.percussion ? 'drum-dot' : ''} /><span><strong>{track.name}</strong><small>{track.instrumentName} · {track.percussion ? 'Drums' : track.family} · {track.noteCount} notes</small></span></div>
-              <select aria-label={`Role for ${track.name}`} value={trackRoles[track.id] ?? track.defaultRole} onChange={e => setTrackRoles(current => ({ ...current, [track.id]: e.target.value as TrackRole }))}>
+              <select aria-label={`Role for ${track.name}`} value={trackRoles[track.id] ?? track.defaultRole} onChange={e => { const role = e.target.value as TrackRole; setTrackRoles(current => ({ ...current, [track.id]: role })); setSong(current => current ? { ...current, notes: current.allNotes.filter(note => { const selected = trackRoles[note.trackId] ?? current.tracks.find(item => item.id === note.trackId)?.defaultRole ?? 'band'; return note.trackId === track.id ? role === 'piano' : selected === 'piano'; }), backingNotes: current.allNotes.filter(note => { const selected = trackRoles[note.trackId] ?? current.tracks.find(item => item.id === note.trackId)?.defaultRole ?? 'band'; return note.trackId === track.id ? role === 'band' : selected === 'band'; }) } : current); }}>
                 <option value="piano">You Play (Piano)</option><option value="band">Band Auto-Play</option><option value="mute">Mute</option>
               </select>
             </div>) : <p>No track data available</p>}
