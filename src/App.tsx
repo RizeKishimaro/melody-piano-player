@@ -14,16 +14,16 @@ type TonePreset = 'warm-grand' | 'electro-swing';
 type NoteEvent = { id: number; midi: number; name: string; time: number; duration: number; velocity: number; track: string; trackId: string };
 type PedalEvent = { time: number; value: number };
 type TrackRole = 'piano' | 'band' | 'mute';
-type MidiTrackInfo = { id: string; name: string; instrumentName: string; programNumber: number; family: string; percussion: boolean; channel: number; noteCount: number; defaultRole: TrackRole };
+type MidiTrackInfo = { id: string; name: string; instrumentName: string; soundfontInstrument: string; programNumber: number; family: string; percussion: boolean; channel: number; noteCount: number; defaultRole: TrackRole };
 type Song = { name: string; duration: number; bpm: number; notes: NoteEvent[]; backingNotes: NoteEvent[]; allNotes: NoteEvent[]; tracks: MidiTrackInfo[]; pedalEvents: PedalEvent[] };
 type HitState = 'hit' | 'miss' | 'pending';
 type BackingLoadState = 'loading' | 'ready' | 'fallback';
 type SampledVoice = {
   ready: Promise<void>;
-  start: (options: { note: number | string; time?: number; duration?: number; velocity?: number }) => unknown;
+  start: (options: { note: number | string; time?: number; duration?: number; velocity?: number } | string) => unknown;
   stop: (note?: number) => void;
 };
-type BackingTrackAudio = { sampler: SampledVoice; panner: Tone.Panner; instrumentKey: string; ready: boolean };
+type BackingTrackAudio = { sampler: SampledVoice; panner: Tone.Panner; instrumentKey: string; ready: boolean; percussion: boolean };
 
 const LOW = 21;
 const HIGH = 108;
@@ -131,14 +131,35 @@ function visibleNotes(song: Song, position: number): NoteEvent[] {
   return song.notes.slice(start, end);
 }
 
+const TRACK_DRUM_KEYWORDS = /\\b(drum|drums|percussion|percs|kit|rhythm section)\\b/i;
+const TRACK_INSTRUMENT_KEYWORDS: Array<[RegExp, string]> = [
+  [/\\b(lute|ukulele|uke)\\b/i, 'acoustic_guitar_nylon'],
+  [/\\bmandolin\\b/i, 'banjo'],
+  [/\\bdulcimer\\b/i, 'dulcimer'],
+  [/\\bsitar\\b/i, 'sitar'],
+  [/\\bkoto\\b/i, 'koto'],
+  [/\\bbanjo\\b/i, 'banjo'],
+  [/\\bmetal guitar|distortion|heavy guitar\\b/i, 'distortion_guitar'],
+  [/\\boverdriven guitar|lead guitar\\b/i, 'overdriven_guitar'],
+  [/\\b(clean electric guitar|electric guitar|clean guitar)\\b/i, 'electric_guitar_clean'],
+  [/\\b(jazz guitar)\\b/i, 'electric_guitar_jazz'],
+  [/\\b(muted guitar|mute guitar)\\b/i, 'electric_guitar_muted'],
+  [/\\b(acoustic guitar|steel guitar)\\b/i, 'acoustic_guitar_steel'],
+  [/\\bguitar\\b/i, 'acoustic_guitar_nylon'],
+];
+const resolveTrackSoundfont = (name: string, instrumentName: string, programNumber: number) => {
+  const label = `${name} ${instrumentName}`;
+  for (const [pattern, soundfontName] of TRACK_INSTRUMENT_KEYWORDS) {
+    if (pattern.test(label)) return soundfontName;
+  }
+  return GM_INSTRUMENTS[programNumber >= 0 && programNumber < 128 ? programNumber : 0];
+};
+
 function parseMidi(buffer: ArrayBuffer, fileName: string): Song {
   const midi = new Midi(buffer);
-  const allNotes: (NoteEvent & { trackId: string })[] = [];
+  const allNotes: NoteEvent[] = [];
   const pedalEvents: PedalEvent[] = [];
   const tracks: MidiTrackInfo[] = [];
-  // @tonejs/midi defaults an untouched instrument to program 0 (Acoustic Grand).
-  // Treat program 0 as explicit only when the file contains another non-zero program;
-  // otherwise rely on track labels and the melodic-track fallback below.
   const hasProgramMetadata = midi.tracks.some(item => Number(item.instrument?.number ?? 0) !== 0);
   let id = 0;
   midi.tracks.forEach((track, trackIndex) => {
@@ -147,17 +168,20 @@ function parseMidi(buffer: ArrayBuffer, fileName: string): Song {
     const instrument = track.instrument;
     const programNumber = Number.isFinite(instrument?.number) ? instrument.number : -1;
     const family = String(instrument?.family || 'Other');
-    const percussion = Boolean(instrument?.percussion) || track.channel === 9;
-    const pianoKeyword = /\b(piano|keys?|keyboard|electric\s*piano|rhodes|clavinet)\b/i.test(name)
-      || (hasProgramMetadata && /\b(piano|keys?|keyboard|electric\s*piano|rhodes|clavinet)\b/i.test(instrument?.name || ''));
+    const rawInstrumentName = String(instrument?.name || family);
+    const percussion = Boolean(instrument?.percussion) || track.channel === 9 || TRACK_DRUM_KEYWORDS.test(name);
+    const soundfontInstrument = resolveTrackSoundfont(name, rawInstrumentName, programNumber);
+    const pianoKeyword = /\\b(piano|keys?|keyboard|electric\\s*piano|rhodes|clavinet)\\b/i.test(name)
+      || (hasProgramMetadata && /\\b(piano|keys?|keyboard|electric\\s*piano|rhodes|clavinet)\\b/i.test(rawInstrumentName));
     const gmPiano = (programNumber >= 0 && programNumber <= 7 && (programNumber > 0 || hasProgramMetadata))
       || (hasProgramMetadata && family.trim().toLowerCase() === 'piano');
     const isPiano = !percussion && (gmPiano || pianoKeyword);
     const instrumentName = percussion ? 'Drum Kit'
-      : !hasProgramMetadata && programNumber === 0 && !pianoKeyword ? 'Unspecified instrument'
-      : instrument?.name || family;
+      : !hasProgramMetadata && programNumber === 0 && !pianoKeyword
+        ? soundfontInstrument.replace(/_/g, ' ')
+        : rawInstrumentName || soundfontInstrument.replace(/_/g, ' ');
     tracks.push({
-      id: trackId, name, instrumentName,
+      id: trackId, name, instrumentName, soundfontInstrument,
       programNumber, family, percussion, channel: track.channel, noteCount: track.notes.length,
       defaultRole: isPiano ? 'piano' : 'band',
     });
@@ -167,9 +191,6 @@ function parseMidi(buffer: ArrayBuffer, fileName: string): Song {
       duration: note.duration, velocity: note.velocity, track: name, trackId,
     }));
   });
-  // Some MIDI files omit program changes or label every track as a generic instrument.
-  // In that case, promote the densest melodic (non-percussion) track(s) so the player
-  // still receives a useful piano part instead of an empty piano roll.
   if (allNotes.length && !tracks.some(track => track.defaultRole === 'piano')) {
     const melodic = tracks.filter(track => !track.percussion && track.noteCount > 0)
       .sort((a, b) => b.noteCount - a.noteCount);
@@ -182,16 +203,15 @@ function parseMidi(buffer: ArrayBuffer, fileName: string): Song {
   const roleByTrack = new Map(tracks.map(track => [track.id, track.defaultRole]));
   const pianoNotes = allNotes.filter(note => roleByTrack.get(note.trackId) === 'piano');
   const backingNotes = allNotes.filter(note => roleByTrack.get(note.trackId) === 'band');
-  const notes = pianoNotes;
-  notes.sort((a, b) => a.time - b.time || a.midi - b.midi);
+  pianoNotes.sort((a, b) => a.time - b.time || a.midi - b.midi);
   backingNotes.sort((a, b) => a.time - b.time || a.midi - b.midi);
   pedalEvents.sort((a, b) => a.time - b.time);
-  const last = allNotes.reduce((end, note) => Math.max(end, note.time + note.duration), 0);
+  const last = allNotes.reduce((finish, note) => Math.max(finish, note.time + note.duration), 0);
   return {
     name: fileName.replace(/\\.(mid|midi)$/i, ''),
     duration: Math.max(midi.duration, last),
     bpm: Math.round(midi.header.tempos[0]?.bpm ?? 120),
-    notes, backingNotes, allNotes, tracks, pedalEvents,
+    notes: pianoNotes, backingNotes, allNotes, tracks, pedalEvents,
   };
 }
 
@@ -424,7 +444,7 @@ function App() {
     const wanted = new Set(tracks.map(track => track.id));
     tracks.forEach(track => {
       const program = Math.max(0, Math.min(127, track.programNumber));
-      const key = track.percussion ? 'standard' : GM_INSTRUMENTS[program] ?? 'acoustic_grand_piano';
+      const key = track.percussion ? 'gm-percussion-kit' : track.soundfontInstrument || GM_INSTRUMENTS[program] || 'acoustic_grand_piano';
       const existing = sampledBacking.current.get(track.id);
       if (existing && existing.instrumentKey !== key) {
         existing.sampler.stop(); existing.panner.dispose(); sampledBacking.current.delete(track.id);
@@ -444,13 +464,12 @@ function App() {
     if (!tracks.length) return;
     void (async () => {
       try {
-        const { Soundfont } = await import('smplr');
+        const { Soundfont, DrumMachine } = await import('smplr');
         const context = Tone.getContext().rawContext as unknown as AudioContext;
-        await context.resume();
         await Promise.all(tracks.map(async (track, index) => {
           if (cancelled || sampledBacking.current.has(track.id)) return;
           const program = Math.max(0, Math.min(127, track.programNumber));
-          const instrument = track.percussion ? 'standard' : GM_INSTRUMENTS[program] ?? 'acoustic_grand_piano';
+          const instrument = track.percussion ? 'gm-percussion-kit' : track.soundfontInstrument || GM_INSTRUMENTS[program] || 'acoustic_grand_piano';
           const label = `${track.family} ${track.instrumentName}`.toLowerCase();
           const pan = track.percussion || /bass/i.test(label) ? 0
             : /string|choir|ensemble|pad/i.test(label) ? (index % 2 ? 0.58 : -0.58)
@@ -460,13 +479,16 @@ function App() {
           panner.connect(bandGain.current!);
           panner.connect(bandRoomSend.current!);
           try {
-            const sampler = Soundfont(context, {
-              instrument,
-              kit: 'FluidR3_GM',
-              destination: panner.input,
-              volume: 112,
-            }) as unknown as SampledVoice;
-            sampledBacking.current.set(track.id, { sampler, panner, instrumentKey: instrument, ready: false });
+            const sampler = (track.percussion
+              ? DrumMachine(context, { instrument: 'TR-808', destination: panner.input })
+              : Soundfont(context, {
+                instrument,
+                kit: 'FluidR3_GM',
+                destination: panner.input,
+                volume: 112,
+                notesToLoad: { notes: Array.from(new Set(song.allNotes.filter(note => note.trackId === track.id).map(note => note.midi))), fallback: 'nearest' },
+              })) as unknown as SampledVoice;
+            sampledBacking.current.set(track.id, { sampler, panner, instrumentKey: instrument, ready: false, percussion: track.percussion });
             await sampler.ready;
             if (cancelled) { sampler.stop(); panner.dispose(); sampledBacking.current.delete(track.id); return; }
             const loaded = sampledBacking.current.get(track.id);
@@ -567,7 +589,7 @@ function App() {
     if (!/\.midi?$/i.test(file.name)) { setMessage('Please choose a .mid or .midi file'); return; }
     try {
       const parsed = parseMidi(await file.arrayBuffer(), file.name);
-      if (!parsed.notes.length) { setMessage('This MIDI file contains no playable notes'); return; }
+      if (!parsed.allNotes.length) { setMessage('This MIDI file contains no playable notes'); return; }
       setSong(parsed);
       setTrackRoles(Object.fromEntries(parsed.tracks.map(track => [track.id, track.defaultRole])));
       setMode('follow');
@@ -607,16 +629,27 @@ function App() {
     const velocity = Math.max(0.06, Math.min(0.92, smoothedVelocity * 0.72));
     const sampled = sampledBacking.current.get(note.trackId);
     if (sampled?.ready) {
-      sampled.sampler.start({
-        note: note.midi,
-        time: audioTime,
-        duration: Math.max(0.06, Math.min(note.duration, 8)),
-        velocity: Math.round(velocity * 127),
-      });
+      if (sampled.percussion) {
+        const drum = note.midi === 35 || note.midi === 36 ? 'kick'
+          : note.midi === 37 || (note.midi >= 38 && note.midi <= 40) ? 'snare'
+          : note.midi === 42 || note.midi === 44 || note.midi === 46 ? 'hihat'
+          : note.midi >= 41 && note.midi <= 50 ? 'tom'
+          : note.midi === 49 || note.midi === 57 ? 'cymbal'
+          : note.midi === 51 || note.midi === 59 ? 'ride'
+          : 'snare';
+        sampled.sampler.start(drum);
+      } else {
+        sampled.sampler.start({
+          note: note.midi,
+          time: audioTime,
+          duration: Math.max(0.06, Math.min(note.duration, 8)),
+          velocity: Math.round(velocity * 127),
+        });
+      }
       return;
     }
     if (track?.percussion) {
-      // General MIDI percussion note numbers: 35–36 kick, 37–40 snare/side-stick,
+      // Offline fallback for General MIDI percussion note numbers: 35–36 kick, 37–40 snare/side-stick,
       // 42/44/46 closed/pedal/open hi-hat. Use short noise bursts for cymbals.
       if (note.midi === 35 || note.midi === 36) {
         drumKick.current?.triggerAttackRelease('C1', '8n', audioTime, velocity);
