@@ -1,0 +1,51 @@
+# Melody — Piano Studio
+
+A local-first MIDI piano learning game with a falling-note piano roll, three practice modes, real-time scoring, and a full-range laptop keyboard layout.
+
+## Features
+
+- Load and play Standard MIDI Files (.mid / .midi) from your computer.
+- **Follow Along:** playback pauses at each note/chord until the correct keys are played.
+- **Score Mode:** the song runs on its MIDI timeline while notes are judged for timing and pitch.
+- **Free Play:** use the on-screen piano or laptop keyboard as an instrument without judgement.
+- 88-key piano display (A0–C8), with scrolling keyboard range and octave navigation.
+- Keyboard mapping across a full 88-note range using two physical-keyboard layers (Shift for the upper layer).
+- Local playback and synthesis; no account or backend required.
+
+## Stack
+
+React, TypeScript, Vite, Tone.js, and @tonejs/midi.
+
+## Development
+
+```bash
+pnpm install
+pnpm dev
+```
+
+Or use npm:
+
+```bash
+npm install
+npm run dev
+```
+
+## Build
+
+```bash
+npm run typecheck
+npm run build
+npm run preview
+```
+
+## MIDI behavior
+
+MIDI tracks are merged into a single performance timeline while preserving note start/end times, velocity, tempo-derived duration, and track names. The first implementation uses a browser-local file workflow. A future server/multiplayer layer can provide MIDI assets and synchronized sessions without changing the song timeline model.
+
+## Keyboard
+
+The keyboard is split into two layers to cover all 88 piano notes on a standard laptop keyboard. Use the on-screen **Key Map** panel to view the exact note-to-key assignment. Hold Shift to access the upper layer. Browser shortcuts and modifier combinations are ignored unless mapped.
+
+## Current scope
+
+This release focuses on local MIDI playback and practice. Recording, server-hosted libraries, multiplayer synchronization, and account features are intentionally future work.
