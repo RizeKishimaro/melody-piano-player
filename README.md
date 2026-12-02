@@ -13,7 +13,7 @@ A local-first MIDI piano learning game with a falling-note piano roll, three pra
 - High-contrast laptop key indicators printed directly on white and black keys, with hover titles showing note and keyboard mapping.
 - Keyboard mapping across a full 88-note range using two physical-keyboard layers (Shift for the upper layer).
 - Salamander Grand Piano V3 concert-grand samples with 8 target velocity layers, progressive loading, and 128-voice polyphony.
-- MIDI sustain-pedal (CC64) events are preserved during Tutorial and Score playback; seeking restores the pedal state.
+- MIDI sustain-pedal (CC64) events are preserved during Tutorial and Score playback; seeking restores the pedal state, and a manual pedal control is available for live playing.
 - Adjustable concert-room reverb and subtle echo, mixed on separate effect-return buses to keep the dry piano signal clear.
 - Local MIDI playback; no account or application backend required (sample audio is fetched from the d-piano sample host).
 
