@@ -9,3 +9,15 @@
 .mode-grid{grid-template-columns:repeat(4,minmax(0,1fr))}@media(max-width:1050px){.mode-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 
 @media(max-width:760px){.mode-grid{grid-template-columns:1fr}}
+
+
+/* Full 88-key layout and high-contrast laptop-key indicators. */
+.piano-keyboard{overflow-x:auto;overflow-y:hidden}
+.piano-range{color:#d5d9e6;font-size:9px;font-weight:700;letter-spacing:1.25px}
+.keys{min-width:900px;height:92px;overflow:hidden}
+.white-key .key-letter{font-size:8px;font-weight:800;line-height:1;color:#28213f;opacity:1;margin-bottom:5px;padding:2px 2px;border-radius:3px;background:rgba(151,126,224,.22);text-shadow:none;white-space:nowrap}
+.black-key{width:1.24%;height:62%}
+.black-key .key-letter{font-size:7px;font-weight:800;line-height:1;color:#fff;opacity:1;margin-bottom:2px;padding:2px 1px;border-radius:2px;background:rgba(255,255,255,.16);text-shadow:0 1px 2px #000;white-space:nowrap}
+.white-key.key-pressed .key-letter,.white-key.key-target .key-letter{color:#241a48;background:#bbaaff}
+.black-key.key-pressed .key-letter,.black-key.key-target .key-letter{color:#fff;background:rgba(255,255,255,.28)}
+@media(max-width:760px){.keys{min-width:900px;height:88px}.piano-keyboard{overflow-x:auto}.piano-range{position:sticky;left:0}}
