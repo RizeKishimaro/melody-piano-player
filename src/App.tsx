@@ -227,7 +227,7 @@ function App() {
     heldRef.current.add(midi);
     setPressed(new Set(heldRef.current));
     await playSound(midi);
-    if (!song || mode === 'free') return;
+    if (!song || mode === 'free' || mode === 'tutorial') return;
     if (mode === 'follow') {
       const group = noteGroup[guideIndexRef.current] ?? [];
       const match = group.find(note => note.midi === midi && hitsRef.current[note.id] !== 'hit');
@@ -475,8 +475,8 @@ function App() {
           </section>
 
           <div className="stats-row">
-            <div className="stat-card"><div className="stat-icon purple"><Target size={16} /></div><div><span>ACCURACY</span><strong>{mode === 'free' ? '—' : `${accuracy}%`}</strong></div><small>{mode === 'free' ? 'Free play' : `${totalHits} notes hit`}</small></div>
-            <div className="stat-card"><div className="stat-icon green"><Sparkles size={16} /></div><div><span>NOTES HIT</span><strong>{mode === 'free' ? '—' : totalHits}</strong></div><small>{mode === 'free' ? 'No judgement' : `${totalMisses} missed`}</small></div>
+            <div className="stat-card"><div className="stat-icon purple"><Target size={16} /></div><div><span>ACCURACY</span><strong>{mode === 'free' || mode === 'tutorial' ? '—' : `${accuracy}%`}</strong></div><small>{mode === 'tutorial' ? 'Auto playback' : mode === 'free' ? 'Free play' : `${totalHits} notes hit`}</small></div>
+            <div className="stat-card"><div className="stat-icon green"><Sparkles size={16} /></div><div><span>NOTES HIT</span><strong>{mode === 'free' || mode === 'tutorial' ? '—' : totalHits}</strong></div><small>{mode === 'tutorial' ? 'Watch & listen' : mode === 'free' ? 'No judgement' : `${totalMisses} missed`}</small></div>
             <div className="stat-card"><div className="stat-icon orange"><Clock3 size={16} /></div><div><span>SESSION TIME</span><strong>{fmtTime(position)}</strong></div><small>{song ? `${Math.round(song.duration)} sec total` : 'Ready when you are'}</small></div>
           </div>
 
