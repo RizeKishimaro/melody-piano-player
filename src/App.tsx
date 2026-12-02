@@ -336,18 +336,18 @@ function App() {
     electroRoomReturn.current = electroRoomBus;
     echoDelay.current = delay;
     delayReturn.current = delayBus;
-    // Dedicated backing bus sits about 6 dB below the piano's dry path by default.
-    const accompanimentGain = new Tone.Gain(0.5).toDestination();
+    // Match the piano dry path level (0.92) so backing instruments are not quieter by default.
+    const accompanimentGain = new Tone.Gain(0.92).toDestination();
     const roomSend = new Tone.Gain(0.16);
     const backingRoom = new Tone.Reverb({ decay: 1.8, preDelay: 0.025, wet: 1 });
     roomSend.connect(backingRoom);
     backingRoom.connect(accompanimentGain);
     bandRoomSend.current = roomSend;
     bandRoom.current = backingRoom;
-    const accompaniment = new Tone.PolySynth(Tone.Synth, { oscillator: { type: 'triangle' }, envelope: { attack: 0.035, decay: 0.25, sustain: 0.48, release: 0.8 }, volume: -11 });
+    const accompaniment = new Tone.PolySynth(Tone.Synth, { oscillator: { type: 'triangle' }, envelope: { attack: 0.035, decay: 0.25, sustain: 0.48, release: 0.8 }, volume: 0 });
     accompaniment.connect(accompanimentGain);
-    const bassVoice = new Tone.PolySynth(Tone.Synth, { oscillator: { type: 'sine' }, envelope: { attack: 0.012, decay: 0.18, sustain: 0.5, release: 0.22 }, volume: -8 }).connect(accompanimentGain);
-    const padVoice = new Tone.PolySynth(Tone.Synth, { oscillator: { type: 'sine' }, envelope: { attack: 0.22, decay: 0.35, sustain: 0.52, release: 1.1 }, volume: -15 }).connect(accompanimentGain);
+    const bassVoice = new Tone.PolySynth(Tone.Synth, { oscillator: { type: 'sine' }, envelope: { attack: 0.012, decay: 0.18, sustain: 0.5, release: 0.22 }, volume: 0 }).connect(accompanimentGain);
+    const padVoice = new Tone.PolySynth(Tone.Synth, { oscillator: { type: 'sine' }, envelope: { attack: 0.22, decay: 0.35, sustain: 0.52, release: 1.1 }, volume: 0 }).connect(accompanimentGain);
     bassSynth.current = bassVoice;
     padSynth.current = padVoice;
     const kick = new Tone.MembraneSynth({ pitchDecay: 0.025, octaves: 5, oscillator: { type: 'sine' }, envelope: { attack: 0.001, decay: 0.32, sustain: 0.01, release: 0.25 } }).connect(accompanimentGain);
@@ -425,7 +425,7 @@ function App() {
   }, [soundfontUrl]);
 
   useEffect(() => { Tone.Destination.volume.value = muted || masterVolume === 0 ? -Infinity : 20 * Math.log10(masterVolume / 100); }, [muted, masterVolume]);
-  useEffect(() => { bandGain.current?.gain.rampTo(0.5 * backingVolume / 100, 0.08); }, [backingVolume]);
+  useEffect(() => { bandGain.current?.gain.rampTo(0.92 * backingVolume / 100, 0.08); }, [backingVolume]);
 
   // Load only the Soundfont programs present on active backing tracks. smplr uses the
   // same raw Web Audio context as Tone.Transport, so scheduled audioTime values stay aligned.
@@ -477,7 +477,7 @@ function App() {
                 instrument,
                 kit: 'FluidR3_GM',
                 destination: panner.input,
-                volume: 112,
+                volume: 127,
                 notesToLoad: { notes: Array.from(new Set(song.allNotes.filter(note => note.trackId === track.id).map(note => note.midi))), fallback: 'nearest' },
               })) as unknown as SampledVoice;
             sampledBacking.current.set(track.id, { sampler, panner, instrumentKey: instrument, ready: false, percussion: track.percussion });
@@ -618,7 +618,7 @@ function App() {
     const previousVelocity = backingVelocity.current.get(note.trackId) ?? note.velocity;
     const smoothedVelocity = previousVelocity * 0.62 + note.velocity * 0.38;
     backingVelocity.current.set(note.trackId, smoothedVelocity);
-    const velocity = Math.max(0.06, Math.min(0.92, smoothedVelocity * 0.72));
+    const velocity = Math.max(0.06, Math.min(1, smoothedVelocity));
     const sampled = sampledBacking.current.get(note.trackId);
     if (sampled?.ready) {
       try {
