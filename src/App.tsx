@@ -111,6 +111,9 @@ function App() {
   const piano = useRef<Piano | null>(null);
   const reverb = useRef<Tone.Reverb | null>(null);
   const echoDelay = useRef<Tone.FeedbackDelay | null>(null);
+  const toneEq = useRef<Tone.EQ3 | null>(null);
+  const glueCompressor = useRef<Tone.Compressor | null>(null);
+  const reverbFilter = useRef<Tone.Filter | null>(null);
   const reverbReturn = useRef<Tone.Gain | null>(null);
   const delayReturn = useRef<Tone.Gain | null>(null);
   const startedAt = useRef(0);
@@ -146,15 +149,40 @@ function App() {
   const keyCount = visibleKeys.filter(n => !isBlack(n)).length;
 
   useEffect(() => {
-    // Keep the original piano signal dry and route ambience through separate return buses.
-    // This avoids summing duplicate dry signals, which can make the piano sound phasey or dated.
+    // Shared tone-shaping chain: gentle body/presence lift, softened top, then light glue.
+    // EQ3's 200 Hz low shelf warms the soundboard; its mid band adds a singing, intimate voice.
+    const eq = new Tone.EQ3({
+      low: 2,
+      mid: 1.5,
+      high: -2.5,
+      lowFrequency: 200,
+      highFrequency: 6500,
+    });
+    // Slow, low-ratio compression rounds peaks without flattening the piano's dynamics.
+    const compressor = new Tone.Compressor({
+      threshold: -20,
+      ratio: 2,
+      attack: 0.035,
+      release: 0.25,
+      knee: 12,
+    });
     const dry = new Tone.Gain(0.92).toDestination();
     const roomBus = new Tone.Gain(0.1).toDestination();
     const delayBus = new Tone.Gain(0.035).toDestination();
-    const room = new Tone.Reverb({ decay: 2.4, preDelay: 0.02, wet: 1 });
+    const room = new Tone.Reverb({ decay: 3.4, preDelay: 0.03, wet: 1 });
+    const roomFilter = new Tone.Filter(3500, 'lowpass', 12);
     const delay = new Tone.FeedbackDelay({ delayTime: 0.28, feedback: 0.16, wet: 1 });
-    room.connect(roomBus);
+    // Keep the reverb return darker than the direct piano for a soft wooden-room bloom.
+    room.connect(roomFilter);
+    roomFilter.connect(roomBus);
     delay.connect(delayBus);
+    eq.connect(compressor);
+    compressor.connect(dry);
+    compressor.connect(room);
+    compressor.connect(delay);
+    toneEq.current = eq;
+    glueCompressor.current = compressor;
+    reverbFilter.current = roomFilter;
     reverb.current = room;
     echoDelay.current = delay;
     reverbReturn.current = roomBus;
@@ -164,9 +192,7 @@ function App() {
       envelope: { attack: 0.008, decay: 0.18, sustain: 0.24, release: 0.7 },
       volume: -8,
     });
-    fallback.connect(dry);
-    fallback.connect(room);
-    fallback.connect(delay);
+    fallback.connect(eq);
     synth.current = fallback;
     const instrument = new Piano({
       velocities: 8,
@@ -176,16 +202,17 @@ function App() {
       onLoadProgress: progress => setAudioStatus(`SALAMANDER CONCERT · ${Math.round(progress * 100)}% LOADED`),
       onPlayable: () => setAudioStatus('SALAMANDER GRAND READY · QUALITY UPGRADING'),
     });
-    instrument.connect(dry);
-    instrument.connect(room);
-    instrument.connect(delay);
+    instrument.connect(eq);
     piano.current = instrument;
     void instrument.load().catch(() => setAudioStatus('Synth fallback active · piano samples unavailable'));
     return () => {
       instrument.dispose();
       fallback.dispose();
       room.dispose();
+      roomFilter.dispose();
       delay.dispose();
+      compressor.dispose();
+      eq.dispose();
       dry.dispose();
       roomBus.dispose();
       delayBus.dispose();
@@ -193,6 +220,9 @@ function App() {
       synth.current = null;
       reverb.current = null;
       echoDelay.current = null;
+      toneEq.current = null;
+      glueCompressor.current = null;
+      reverbFilter.current = null;
       reverbReturn.current = null;
       delayReturn.current = null;
       cancelAnimationFrame(rafRef.current);
@@ -261,14 +291,23 @@ function App() {
     }
   }, [stopClock]);
 
+  // MIDI velocity is gently curved and varied by a tiny amount so repeated arpeggios
+  // breathe naturally while favoring the warmer, quieter Salamander sample layers.
+  const shapeVelocity = useCallback((rawVelocity: number) => {
+    const normalized = Math.max(0.02, Math.min(1, rawVelocity));
+    const microVariation = 1 + (Math.random() * 0.036 - 0.018); // ±1.8%, intentionally subtle
+    return Math.max(0.025, Math.min(1, Math.pow(normalized, 1.3) * microVariation));
+  }, []);
+
   const playSound = useCallback(async (midi: number, velocity = 0.8) => {
     await Tone.start();
+    const shapedVelocity = shapeVelocity(velocity);
     if (piano.current?.loaded) {
-      piano.current.keyDown({ note: toneNoteName(midi), velocity });
+      piano.current.keyDown({ note: toneNoteName(midi), velocity: shapedVelocity });
     } else {
-      synth.current?.triggerAttackRelease(Tone.Frequency(midi, 'midi'), 0.42, Tone.now(), Math.max(0.08, velocity));
+      synth.current?.triggerAttackRelease(Tone.Frequency(midi, 'midi'), 0.42, Tone.now(), shapedVelocity);
     }
-  }, []);
+  }, [shapeVelocity]);
 
   const markHit = useCallback((noteId: number, state: HitState) => {
     const next = { ...hitsRef.current, [noteId]: state };
@@ -339,10 +378,10 @@ function App() {
               playedNotesRef.current.add(note.id);
               if (piano.current?.loaded) {
                 const noteNameForAudio = toneNoteName(note.midi);
-                piano.current.keyDown({ note: noteNameForAudio, time: audioTime, velocity: note.velocity });
+                piano.current.keyDown({ note: noteNameForAudio, time: audioTime, velocity: shapeVelocity(note.velocity) });
                 piano.current.keyUp({ note: noteNameForAudio, time: audioTime + Math.max(0.08, note.duration) });
               } else {
-                synth.current?.triggerAttackRelease(Tone.Frequency(note.midi, 'midi'), Math.max(0.08, note.duration), audioTime, Math.max(0.08, note.velocity));
+                synth.current?.triggerAttackRelease(Tone.Frequency(note.midi, 'midi'), Math.max(0.08, note.duration), audioTime, shapeVelocity(note.velocity));
               }
             }, note.time);
           }
@@ -377,7 +416,7 @@ function App() {
       rafRef.current = requestAnimationFrame(tick);
     };
     rafRef.current = requestAnimationFrame(tick);
-  }, [song, mode, speed, markHit, stopClock]);
+  }, [song, mode, speed, markHit, stopClock, shapeVelocity]);
 
   const togglePlayback = useCallback(() => {
     if (!song) return;
