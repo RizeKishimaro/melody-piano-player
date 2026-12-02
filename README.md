@@ -12,7 +12,9 @@ A local-first MIDI piano learning game with a falling-note piano roll, three pra
 - Full 88-key piano display (A0–C8) shown together; on narrow screens the complete keyboard scrolls horizontally.
 - High-contrast laptop key indicators printed directly on white and black keys, with hover titles showing note and keyboard mapping.
 - Keyboard mapping across a full 88-note range using two physical-keyboard layers (Shift for the upper layer).
-- Multisampled grand-piano audio with progressive sample loading and a lightweight synth fallback.
+- Salamander Grand Piano V3 concert-grand samples with 8 target velocity layers, progressive loading, and 128-voice polyphony.
+- MIDI sustain-pedal (CC64) events are preserved during Tutorial and Score playback; seeking restores the pedal state.
+- Adjustable concert-room reverb and subtle echo, mixed on separate effect-return buses to keep the dry piano signal clear.
 - Local MIDI playback; no account or application backend required (sample audio is fetched from the d-piano sample host).
 
 ## Stack
@@ -56,4 +58,4 @@ This release focuses on local MIDI playback and practice. Recording, server-host
 
 ## Audio samples and attribution
 
-The piano instrument uses [d-piano](https://github.com/d-buckner/d-piano), which progressively loads multisampled Salamander Grand Piano audio. The sample set is credited to Alexander Holm and is distributed under **CC BY 3.0**. The app falls back to a Tone.js synthesizer if the sample host is unavailable.
+The piano instrument uses [d-piano](https://github.com/d-buckner/d-piano), which progressively loads multisampled [Salamander Grand Piano V3](https://github.com/sfzinstruments/SalamanderGrandPiano) recordings by Alexander Holm. The samples are distributed under [Creative Commons Attribution 3.0 (CC BY 3.0)](https://creativecommons.org/licenses/by/3.0/). Attribution: **“Salamander Grand Piano V3” by Alexander Holm, licensed under CC BY 3.0.** The app falls back to a Tone.js synthesizer if the sample host is unavailable.
