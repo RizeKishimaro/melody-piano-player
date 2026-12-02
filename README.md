@@ -50,3 +50,8 @@ The keyboard is split into two layers to cover all 88 piano notes on a standard 
 ## Current scope
 
 This release focuses on local MIDI playback and practice. Recording, server-hosted libraries, multiplayer synchronization, and account features are intentionally future work.
+
+
+## Audio samples and attribution
+
+The piano instrument uses [d-piano](https://github.com/d-buckner/d-piano), which progressively loads multisampled Salamander Grand Piano audio. The sample set is credited to Alexander Holm and is distributed under **CC BY 3.0**. The app falls back to a Tone.js synthesizer if the sample host is unavailable.
