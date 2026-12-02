@@ -470,6 +470,43 @@ function App() {
     }
   }, [shapeVelocity]);
 
+  const playFollowBridge = useCallback((from: number, to: number) => {
+    if (to <= from) return;
+    cancelAnimationFrame(rafRef.current);
+    void Tone.start().then(() => {
+      Tone.Transport.stop();
+      Tone.Transport.cancel(0);
+      Tone.Transport.seconds = from;
+      song?.backingNotes.forEach(note => {
+        const role = trackRoles[note.trackId] ?? song.tracks.find(track => track.id === note.trackId)?.defaultRole;
+        if (role === 'band' && note.time >= from && note.time < to) {
+          Tone.Transport.schedule(audioTime => playBackingNote(note, audioTime), note.time);
+        }
+      });
+      Tone.Transport.scheduleOnce(() => {
+        Tone.Transport.stop();
+        Tone.Transport.cancel(0);
+        positionRef.current = to;
+        setPosition(to);
+        if (to >= (song?.duration ?? 0)) {
+          setMessage('Beautiful performance — piece completed!');
+          setPlaying(false);
+        } else {
+          setMessage('Your turn — play the highlighted notes');
+        }
+      }, to);
+      Tone.Transport.start();
+    });
+    const started = performance.now();
+    const tick = () => {
+      const next = Math.min(to, from + ((performance.now() - started) / 1000) * speed);
+      positionRef.current = next;
+      setPosition(next);
+      if (next < to) rafRef.current = requestAnimationFrame(tick);
+    };
+    rafRef.current = requestAnimationFrame(tick);
+  }, [song, trackRoles, playBackingNote, speed]);
+
   const markHit = useCallback((noteId: number, state: HitState) => {
     const next = { ...hitsRef.current, [noteId]: state };
     hitsRef.current = next;
@@ -493,9 +530,14 @@ function App() {
           guideIndexRef.current = nextIndex;
           setGuideIndex(nextIndex);
           const nextTime = noteGroup[nextIndex]?.[0]?.time ?? song.duration;
-          positionRef.current = nextTime;
-          setPosition(nextTime);
-          if (nextIndex >= noteGroup.length) { setMessage('Beautiful performance — piece completed!'); stopClock(); }
+          if (nextIndex >= noteGroup.length) {
+            positionRef.current = nextTime;
+            setPosition(nextTime);
+            setMessage('Beautiful performance — piece completed!');
+            stopClock();
+          } else {
+            playFollowBridge(group[0]?.time ?? positionRef.current, nextTime);
+          }
         }
       } else {
         setMessage('Try the highlighted note');
@@ -504,7 +546,7 @@ function App() {
       const candidates = song.notes.filter(note => hitsRef.current[note.id] === undefined && Math.abs(note.time - positionRef.current) <= 0.24 && note.midi === midi);
       if (candidates.length) markHit(candidates[0].id, 'hit');
     }
-  }, [song, mode, noteGroup, playSound, markHit, stopClock]);
+  }, [song, mode, noteGroup, playSound, markHit, stopClock, playFollowBridge]);
 
   const releaseNote = useCallback((midi: number) => {
     piano.current?.keyUp({ note: toneNoteName(midi) });
