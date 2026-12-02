@@ -5,6 +5,7 @@ A local-first MIDI piano learning game with a falling-note piano roll, three pra
 ## Features
 
 - Load and play Standard MIDI Files (.mid / .midi) from your computer.
+- **Tutorial Mode:** the MIDI performs automatically; hear the complete piece while falling notes and matching piano keys are highlighted.
 - **Follow Along:** playback pauses at each note/chord until the correct keys are played.
 - **Score Mode:** the song runs on its MIDI timeline while notes are judged for timing and pitch.
 - **Free Play:** use the on-screen piano or laptop keyboard as an instrument without judgement.
