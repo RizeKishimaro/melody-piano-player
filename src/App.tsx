@@ -131,21 +131,21 @@ function visibleNotes(song: Song, position: number): NoteEvent[] {
   return song.notes.slice(start, end);
 }
 
-const TRACK_DRUM_KEYWORDS = /\\b(drum|drums|percussion|percs|kit|rhythm section)\\b/i;
+const TRACK_DRUM_KEYWORDS = /\b(drum|drums|percussion|percs|kit|rhythm section)\b/i;
 const TRACK_INSTRUMENT_KEYWORDS: Array<[RegExp, string]> = [
-  [/\\b(lute|ukulele|uke)\\b/i, 'acoustic_guitar_nylon'],
-  [/\\bmandolin\\b/i, 'banjo'],
-  [/\\bdulcimer\\b/i, 'dulcimer'],
-  [/\\bsitar\\b/i, 'sitar'],
-  [/\\bkoto\\b/i, 'koto'],
-  [/\\bbanjo\\b/i, 'banjo'],
-  [/\\bmetal guitar|distortion|heavy guitar\\b/i, 'distortion_guitar'],
-  [/\\boverdriven guitar|lead guitar\\b/i, 'overdriven_guitar'],
-  [/\\b(clean electric guitar|electric guitar|clean guitar)\\b/i, 'electric_guitar_clean'],
-  [/\\b(jazz guitar)\\b/i, 'electric_guitar_jazz'],
-  [/\\b(muted guitar|mute guitar)\\b/i, 'electric_guitar_muted'],
-  [/\\b(acoustic guitar|steel guitar)\\b/i, 'acoustic_guitar_steel'],
-  [/\\bguitar\\b/i, 'acoustic_guitar_nylon'],
+  [/\b(lute|ukulele|uke)\b/i, 'acoustic_guitar_nylon'],
+  [/\bmandolin\b/i, 'banjo'],
+  [/\bdulcimer\b/i, 'dulcimer'],
+  [/\bsitar\b/i, 'sitar'],
+  [/\bkoto\b/i, 'koto'],
+  [/\bbanjo\b/i, 'banjo'],
+  [/\bmetal guitar|distortion|heavy guitar\b/i, 'distortion_guitar'],
+  [/\boverdriven guitar|lead guitar\b/i, 'overdriven_guitar'],
+  [/\b(clean electric guitar|electric guitar|clean guitar)\b/i, 'electric_guitar_clean'],
+  [/\b(jazz guitar)\b/i, 'electric_guitar_jazz'],
+  [/\b(muted guitar|mute guitar)\b/i, 'electric_guitar_muted'],
+  [/\b(acoustic guitar|steel guitar)\b/i, 'acoustic_guitar_steel'],
+  [/\bguitar\b/i, 'acoustic_guitar_nylon'],
 ];
 const resolveTrackSoundfont = (name: string, instrumentName: string, programNumber: number) => {
   const label = `${name} ${instrumentName}`;
@@ -171,8 +171,8 @@ function parseMidi(buffer: ArrayBuffer, fileName: string): Song {
     const rawInstrumentName = String(instrument?.name || family);
     const percussion = Boolean(instrument?.percussion) || track.channel === 9 || TRACK_DRUM_KEYWORDS.test(name);
     const soundfontInstrument = resolveTrackSoundfont(name, rawInstrumentName, programNumber);
-    const pianoKeyword = /\\b(piano|keys?|keyboard|electric\\s*piano|rhodes|clavinet)\\b/i.test(name)
-      || (hasProgramMetadata && /\\b(piano|keys?|keyboard|electric\\s*piano|rhodes|clavinet)\\b/i.test(rawInstrumentName));
+    const pianoKeyword = /\b(piano|keys?|keyboard|electric\s*piano|rhodes|clavinet)\b/i.test(name)
+      || (hasProgramMetadata && /\b(piano|keys?|keyboard|electric\s*piano|rhodes|clavinet)\b/i.test(rawInstrumentName));
     const gmPiano = (programNumber >= 0 && programNumber <= 7 && (programNumber > 0 || hasProgramMetadata))
       || (hasProgramMetadata && family.trim().toLowerCase() === 'piano');
     const isPiano = !percussion && (gmPiano || pianoKeyword);
@@ -191,15 +191,7 @@ function parseMidi(buffer: ArrayBuffer, fileName: string): Song {
       duration: note.duration, velocity: note.velocity, track: name, trackId,
     }));
   });
-  if (allNotes.length && !tracks.some(track => track.defaultRole === 'piano')) {
-    const melodic = tracks.filter(track => !track.percussion && track.noteCount > 0)
-      .sort((a, b) => b.noteCount - a.noteCount);
-    if (melodic.length) {
-      const max = melodic[0].noteCount;
-      const fallback = melodic.filter(track => track.noteCount >= Math.max(4, max * 0.65)).slice(0, 2);
-      fallback.forEach(track => { track.defaultRole = 'piano'; });
-    }
-  }
+  // Preserve every non-piano instrument as backing; never promote guitars or other GM voices to piano.
   const roleByTrack = new Map(tracks.map(track => [track.id, track.defaultRole]));
   const pianoNotes = allNotes.filter(note => roleByTrack.get(note.trackId) === 'piano');
   const backingNotes = allNotes.filter(note => roleByTrack.get(note.trackId) === 'band');
@@ -630,14 +622,20 @@ function App() {
     const sampled = sampledBacking.current.get(note.trackId);
     if (sampled?.ready) {
       if (sampled.percussion) {
-        const drum = note.midi === 35 || note.midi === 36 ? 'kick'
+        const drumKind = note.midi === 35 || note.midi === 36 ? 'kick'
           : note.midi === 37 || (note.midi >= 38 && note.midi <= 40) ? 'snare'
-          : note.midi === 42 || note.midi === 44 || note.midi === 46 ? 'hihat'
+          : note.midi === 42 || note.midi === 44 || note.midi === 46 ? 'hat'
           : note.midi >= 41 && note.midi <= 50 ? 'tom'
-          : note.midi === 49 || note.midi === 57 ? 'cymbal'
+          : note.midi === 49 || note.midi === 57 ? 'crash'
           : note.midi === 51 || note.midi === 59 ? 'ride'
           : 'snare';
-        sampled.sampler.start(drum);
+        const groups = (sampled.sampler as unknown as { getGroupNames?: () => string[] }).getGroupNames?.() ?? [];
+        const candidates: Record<string, RegExp> = {
+          kick: /kick|bass.?drum/i, snare: /snare|rim/i, hat: /hi.?hat|hat/i,
+          tom: /tom/i, crash: /crash|cymbal/i, ride: /ride|cymbal/i,
+        };
+        const group = groups.find(name => candidates[drumKind].test(name)) ?? groups.find(name => /snare|kick/i.test(name)) ?? groups[0] ?? 'snare';
+        sampled.sampler.start({ note: group, time: audioTime, velocity: Math.round(velocity * 127) });
       } else {
         sampled.sampler.start({
           note: note.midi,
