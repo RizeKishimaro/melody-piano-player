@@ -621,6 +621,7 @@ function App() {
     const velocity = Math.max(0.06, Math.min(0.92, smoothedVelocity * 0.72));
     const sampled = sampledBacking.current.get(note.trackId);
     if (sampled?.ready) {
+      try {
       if (sampled.percussion) {
         const drumKind = note.midi === 35 || note.midi === 36 ? 'kick'
           : note.midi === 37 || (note.midi >= 38 && note.midi <= 40) ? 'snare'
@@ -644,7 +645,11 @@ function App() {
           velocity: Math.round(velocity * 127),
         });
       }
-      return;
+        return;
+      } catch {
+        // A missing sample/group falls through to the guaranteed Tone.js voice.
+        setBackingLoadStates(current => ({ ...current, [note.trackId]: 'fallback' }));
+      }
     }
     if (track?.percussion) {
       // Offline fallback for General MIDI percussion note numbers: 35–36 kick, 37–40 snare/side-stick,
