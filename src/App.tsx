@@ -594,7 +594,7 @@ function App() {
         <div className="topbar-right">
           <div className="local-pill"><span className="live-dot" /> LOCAL SESSION</div>
           <button className="icon-button" title="Key mapping" onClick={() => setShowMap(v => !v)}><Keyboard size={17} /></button>
-          <button className="icon-button" title="Audio settings" onClick={() => setShowSettings(v => !v)}><Settings2 size={17} /></button>
+          
         </div>
       </header>
 
@@ -610,6 +610,7 @@ function App() {
           <button className={`side-item ${mode === 'follow' ? 'selected' : ''}`} onClick={() => changeMode('follow')}><Headphones size={17} /> Follow Along</button>
           <button className={`side-item ${mode === 'score' ? 'selected' : ''}`} onClick={() => changeMode('score')}><Target size={17} /> Score Challenge</button>
           <button className={`side-item ${mode === 'free' ? 'selected' : ''}`} onClick={() => changeMode('free')}><Sparkles size={17} /> Free Play</button>
+          <button className={`side-item ${showSettings ? 'selected' : ''}`} onClick={() => setShowSettings(v => !v)}><Settings2 size={17} /> Audio Settings</button>
           <div className="sidebar-bottom">
             <div className="upgrade-card"><div className="upgrade-icon"><Sparkles size={16} /></div><strong>Your music, your pace.</strong><p>Practice with any MIDI file from your collection.</p></div>
             <div className="profile-row"><div className="profile-avatar">M</div><div><strong>Local player</strong><span>Personal workspace</span></div><ChevronDown size={15} /></div>
