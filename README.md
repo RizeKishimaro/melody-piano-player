@@ -60,3 +60,12 @@ This release focuses on local MIDI playback and practice. Recording, server-host
 ## Audio samples and attribution
 
 The piano instrument uses [d-piano](https://github.com/d-buckner/d-piano), which progressively loads multisampled [Salamander Grand Piano V3](https://github.com/sfzinstruments/SalamanderGrandPiano) recordings by Alexander Holm. The samples are distributed under [Creative Commons Attribution 3.0 (CC BY 3.0)](https://creativecommons.org/licenses/by/3.0/). Attribution: **“Salamander Grand Piano V3” by Alexander Holm, licensed under CC BY 3.0.** The app falls back to a Tone.js synthesizer if the sample host is unavailable.
+
+
+## Band backing + solo piano
+
+Multi-instrument MIDI files are split into player and accompaniment roles using each track's General MIDI program, family, percussion flag, channel, and track name. Piano-program tracks (GM 0–7), named piano/keys tracks, and a melodic fallback when the file has no identifiable piano part are assigned to **You Play (Piano)**. Other tracks default to **Band Auto-Play**; percussion channel 10 is routed to lightweight drum voices.
+
+Only player-role notes appear in the falling-note piano roll and are used for Follow Along / Score judging. Band tracks play through separate soft bass, harmonic-pad, and percussion voices. The Track / Instrument Mixer lets you override each track as **You Play (Piano)**, **Band Auto-Play**, or **Mute**, and adjust the backing-band level independently of the piano master volume.
+
+In Tutorial and Score modes, backing events are scheduled against the MIDI audio clock. In Follow Along, accompaniment plays through the interval between piano note groups and pauses at the next player prompt; pausing, resuming, and seeking update the accompaniment timeline with the piano part.

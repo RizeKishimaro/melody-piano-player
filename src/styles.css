@@ -97,3 +97,20 @@
 @media(max-width:1050px){.settings-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.roll-wrap{height:300px}}
 @media(max-width:760px){.main-content{padding:22px 12px}.roll-wrap{height:250px}.keys{height:108px}.settings-grid{grid-template-columns:1fr}.song-actions{min-width:0}.song-card{min-height:100px}}
 @media(max-width:420px){.roll-wrap{height:210px}}
+
+
+/* Compact instrument mixer and distinct accompaniment bus. */
+.track-popover.track-mixer{position:relative;inset:auto;width:100%;margin:12px 0 0;padding:14px;background:#151a25;border-color:#39334f;max-height:380px;overflow:auto}
+.track-mixer>div:first-child{align-items:center}
+.band-volume{display:grid;grid-template-columns:1fr auto;gap:7px 12px;align-items:center;padding:10px 0;border-bottom:1px solid #303747;color:#c9c1e8;font:700 8px 'DM Mono',monospace;letter-spacing:.6px}
+.band-volume input{grid-column:1;width:100%;accent-color:#a28aff}
+.band-volume b{grid-column:2;grid-row:2;color:#e8e2ff}
+.mixer-track{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 0;border-bottom:1px solid #272e3c}
+.mixer-track-name{display:flex;align-items:center;gap:9px;min-width:0}
+.mixer-track-name>i{width:7px;height:7px;flex:none;border-radius:50%;background:#a28aff}
+.mixer-track-name>i.drum-dot{background:#e2a76c}
+.mixer-track-name span{display:flex;flex-direction:column;gap:3px;min-width:0}
+.mixer-track-name strong{font-size:10px;color:#e5e7ef;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mixer-track-name small{font-size:8px;color:#8992a5}
+.mixer-track select{max-width:150px;min-width:118px;background:#202635;border:1px solid #3b4354;border-radius:5px;padding:6px;color:#d9dce7;font-size:8px}
+.mixer-note{font-size:9px;color:#8992a5;line-height:1.5;margin:10px 0 0}
