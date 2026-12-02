@@ -69,3 +69,31 @@
 .tone-preset-control option{background:#171923;color:#eee9ff}
 @media(max-width:760px){.tone-preset-control{height:25px;padding:0 5px;gap:4px;font-size:7px}.tone-preset-control select{max-width:86px;font-size:8px}}
 @media(max-width:420px){.tone-preset-control select{max-width:75px}}
+
+/* Piano-first focus layout: let the keyboard and falling-note lane breathe. */
+.workspace{grid-template-columns:196px minmax(0,1fr);max-width:none}
+.main-content{max-width:none;width:100%;padding:30px clamp(22px,3.4vw,58px)}
+.roll-wrap{height:340px}
+.keys{height:132px}
+.piano-keyboard{padding:10px 16px 14px}
+.panel-toolbar{min-height:58px}
+.song-card{min-height:112px;padding:16px}
+.section-title-row{margin-top:20px}
+.performance-heading{margin-top:22px}
+.song-actions{min-width:130px;align-items:flex-end}
+.settings-panel{margin:12px 0 0;border:1px solid #39334f;background:linear-gradient(140deg,#171725,#11151e);border-radius:11px;padding:17px;box-shadow:0 16px 40px #0005}
+.settings-header{display:flex;align-items:flex-start;justify-content:space-between;margin-bottom:15px}
+.settings-header h3{font:600 16px 'Space Grotesk',sans-serif;margin:5px 0}
+.settings-header p,.settings-note{font-size:10px;color:#9299aa;margin:0}
+.settings-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.setting-field{display:flex;flex-direction:column;gap:8px;min-width:0;padding:11px;border:1px solid #292f3c;border-radius:8px;background:#0e121a}
+.setting-field>span{font:700 8px 'DM Mono',monospace;letter-spacing:.7px;color:#bdb4e7}
+.setting-field input:not([type=range]),.setting-field select{width:100%;height:30px;min-width:0;background:#171c27;border:1px solid #333b4b;border-radius:5px;padding:0 8px;color:#e7e8ef;font-size:10px}
+.setting-field input[type=range]{width:100%;accent-color:#a28aff}
+.setting-field small{font-size:9px;color:#858da0;line-height:1.4}
+.setting-current{font-size:10px;color:#e7e1ff;line-height:1.5}
+.setting-apply{height:27px;border:1px solid #6858a0;border-radius:5px;background:#2b2440;color:#d9ceff;font-size:9px}
+.settings-note{margin-top:12px;line-height:1.5}
+@media(max-width:1050px){.settings-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.roll-wrap{height:300px}}
+@media(max-width:760px){.main-content{padding:22px 12px}.roll-wrap{height:250px}.keys{height:108px}.settings-grid{grid-template-columns:1fr}.song-actions{min-width:0}.song-card{min-height:100px}}
+@media(max-width:420px){.roll-wrap{height:210px}}
