@@ -436,12 +436,19 @@ function App() {
                   {Array.from({ length: 9 }, (_, i) => <div className="octave-line" key={i} style={{ left: `${i * 12.5}%` }} />)}
                   <div className="roll-glow" />
                   {song && mode !== 'free' && currentNotes.map(note => {
-                    const x = ((note.midi - LOW) / (HIGH - LOW + 1)) * 100;
+                    // Use the exact same horizontal geometry as the rendered piano key below.
+                    // White notes occupy one white-key slot; black notes are centered on the
+                    // boundary between their neighboring white keys, just like the black keys.
+                    const whiteIndex = visibleKeys.filter(key => !isBlack(key) && key < note.midi).length;
+                    const black = isBlack(note.midi);
+                    const keyWidth = 100 / keyCount;
+                    const x = black ? (whiteIndex / keyCount) * 100 - 0.62 : (whiteIndex / keyCount) * 100;
+                    const width = black ? 1.24 : keyWidth;
                     const y = 90 - ((note.time - position) / 5.5) * 90;
                     const height = Math.max(2, (note.duration / 5.5) * 90);
                     const hit = hits[note.id];
                     const isTarget = (mode === 'follow' && activeGroupIds.has(note.id)) || (mode === 'tutorial' && tutorialMidi.has(note.midi) && note.time <= position && note.time + note.duration > position);
-                    return <div key={note.id} className={`fall-note ${isBlack(note.midi) ? 'black-note' : ''} ${isTarget ? 'target-note' : ''} ${hit === 'hit' ? 'hit-note' : ''} ${hit === 'miss' ? 'miss-note' : ''}`} style={{ left: `${x}%`, top: `${y}%`, width: `${100 / (HIGH - LOW + 1) * 1.35}%`, height: `${Math.min(height, 100)}%` }} title={`${note.name} · ${note.track}`}><span>{note.name}</span></div>;
+                    return <div key={note.id} className={`fall-note ${black ? 'black-note' : ''} ${isTarget ? 'target-note' : ''} ${hit === 'hit' ? 'hit-note' : ''} ${hit === 'miss' ? 'miss-note' : ''}`} style={{ left: `${x}%`, top: `${y}%`, width: `${width}%`, height: `${Math.min(height, 100)}%` }} title={`${note.name} · ${note.track}`}><span>{note.name}</span></div>;
                   })}
                   {mode === 'follow' && currentGroup.length > 0 && <div className="wait-line"><span>PLAY THIS NOTE</span></div>}
                   {mode === 'tutorial' && <div className="wait-line"><span>WATCH & LISTEN · AUTO PLAY</span></div>}
