@@ -75,8 +75,9 @@ addOctave(96, WHITE_CORE_CODES[2], BLACK_CORE_CODES[2], 'shift');
 const bassWhite = ['KeyZ','KeyX','KeyC','KeyV','KeyB','KeyN','KeyM'] as const;
 const bassBlack = ['KeyS','KeyD','KeyG','KeyH','KeyJ'] as const;
 addOctave(21, bassWhite, bassBlack, 'ctrl'); // A0–G#1
+addOctave(33, WHITE_CORE_CODES[1], BLACK_CORE_CODES[1], 'ctrl'); // A1–G#2: second physical row completes A0–B1
 addOctave(33, bassWhite, bassBlack, 'alt'); // A1–G#2
-addOctave(45, bassWhite, bassBlack, 'ctrl-alt'); // A2–G#3
+addOctave(45, WHITE_CORE_CODES[1], BLACK_CORE_CODES[1], 'alt'); // A2–G#3: second row completes A1–B2
 
 function lowerBound(notes: NoteEvent[], time: number): number {
   let low = 0;
@@ -522,7 +523,7 @@ function App() {
     { label: 'MIDDLE C · C4–B4', layer: 'base' as KeyLayer, white: WHITE_CORE_CODES[1], black: BLACK_CORE_CODES[1], root: 60 },
     { label: 'MELODY · C5–B5', layer: 'base' as KeyLayer, white: WHITE_CORE_CODES[2], black: BLACK_CORE_CODES[2], root: 72 },
     { label: 'SHIFT · C5–B7', layer: 'shift' as KeyLayer, white: WHITE_CORE_CODES[0], black: BLACK_CORE_CODES[0], root: 72 },
-    { label: 'CTRL / ALT · DEEP BASS', layer: 'ctrl' as KeyLayer, white: WHITE_CORE_CODES[0], black: BLACK_CORE_CODES[0], root: 21 },
+    { label: 'CTRL · A0–B1 / ALT · A1–B2', layer: 'ctrl' as KeyLayer, white: WHITE_CORE_CODES[0], black: BLACK_CORE_CODES[0], root: 21 },
   ], []);
 
   const progress = song ? Math.min(100, (position / Math.max(song.duration, 1)) * 100) : 0;
@@ -643,7 +644,7 @@ function App() {
           </div>
 
           {showTracks && <div className="track-popover"><div><strong>MIDI tracks</strong><button onClick={() => setShowTracks(false)}><X size={15} /></button></div>{song?.tracks.length ? song.tracks.map((track, i) => <span key={i}><i />{track}</span>) : <p>No track data available</p>}</div>}
-          {showMap && <section className="keymap-panel"><div className="keymap-header"><div><div className="eyebrow">FULL RANGE INPUT</div><h3>Laptop keyboard map</h3><p>44 physical keys × 2 layers = 88 piano notes. Hold Shift for the upper layer.</p></div><button className="icon-button" onClick={() => setShowMap(false)}><X size={17} /></button></div>{keyMapRows.map((row, index) => <div className="keymap-row" key={index}><span className="layer-label">{row.label}</span><div className="keymap-keys">{[...row.white.map((code, i) => ({ code, midi: row.root + [0,2,4,5,7,9,11][i] })), ...row.black.map((code, i) => ({ code, midi: row.root + [1,3,6,8,10][i] }))].sort((a,b) => a.midi-b.midi).map(item => <div className="keymap-key" key={item.code}><kbd>{row.layer === 'shift' ? '⇧ ' : row.layer === 'ctrl' ? 'Ctrl ' : ''}{keyLabel(item.code)}</kbd><span>{noteName(item.midi)}</span></div>)}</div></div>)}<p className="keymap-hint">Alt selects A1–G#2 · Ctrl selects A0–G#1 · Ctrl+Alt selects A2–G#3. Use Shift with the matching row shape for upper octaves.</p></section>}
+          {showMap && <section className="keymap-panel"><div className="keymap-header"><div><div className="eyebrow">FULL RANGE INPUT</div><h3>Laptop keyboard map</h3><p>44 physical keys × 2 layers = 88 piano notes. Hold Shift for the upper layer.</p></div><button className="icon-button" onClick={() => setShowMap(false)}><X size={17} /></button></div>{keyMapRows.map((row, index) => <div className="keymap-row" key={index}><span className="layer-label">{row.label}</span><div className="keymap-keys">{[...row.white.map((code, i) => ({ code, midi: row.root + [0,2,4,5,7,9,11][i] })), ...row.black.map((code, i) => ({ code, midi: row.root + [1,3,6,8,10][i] }))].sort((a,b) => a.midi-b.midi).map(item => <div className="keymap-key" key={item.code}><kbd>{row.layer === 'shift' ? '⇧ ' : row.layer === 'ctrl' ? 'Ctrl ' : ''}{keyLabel(item.code)}</kbd><span>{noteName(item.midi)}</span></div>)}</div></div>)}<p className="keymap-hint">Ctrl maps A0–B1 across the Z–M and Q–U shapes. Alt maps A1–B2 across the same two shapes. Shift maps the core shapes two octaves higher.</p></section>}
           <footer><span>MELODY PIANO STUDIO <i>·</i> LOCAL MIDI ENGINE</span><span><CircleHelp size={13} /> Press <kbd>SPACE</kbd> to play / pause</span></footer>
         </section>
       </div>
