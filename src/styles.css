@@ -114,3 +114,13 @@
 .mixer-track-name small{font-size:8px;color:#8992a5}
 .mixer-track select{max-width:150px;min-width:118px;background:#202635;border:1px solid #3b4354;border-radius:5px;padding:6px;color:#d9dce7;font-size:8px}
 .mixer-note{font-size:9px;color:#8992a5;line-height:1.5;margin:10px 0 0}
+
+
+/* Per-track Soundfont loading feedback in the instrument mixer. */
+.sample-state{display:inline-flex;align-items:center;gap:5px;margin-top:3px;font:600 8px 'DM Mono',monospace;letter-spacing:.35px;font-style:normal;color:#9b91b6}
+.sample-state:empty{display:none}
+.sample-loading{color:#e4bd78}
+.sample-loading::before{content:'';width:6px;height:6px;border:1px solid currentColor;border-right-color:transparent;border-radius:50%;animation:sample-spin .8s linear infinite}
+.sample-ready{color:#82d9ae}
+.sample-fallback{color:#e5a879}
+@keyframes sample-spin{to{transform:rotate(360deg)}}
