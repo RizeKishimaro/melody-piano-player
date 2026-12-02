@@ -350,7 +350,7 @@ function App() {
           if (hitsRef.current[note.id] === undefined) markHit(note.id, 'miss');
         }
       }
-      if (clamped >= song.duration) { stopClock(); return; }
+      if (clamped >= song.duration) { piano.current?.pedalUp(); setSustainPedal(false); stopClock(); return; }
       rafRef.current = requestAnimationFrame(tick);
     };
     rafRef.current = requestAnimationFrame(tick);
