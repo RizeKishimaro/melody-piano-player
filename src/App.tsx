@@ -110,6 +110,8 @@ function App() {
   const piano = useRef<Piano | null>(null);
   const reverb = useRef<Tone.Reverb | null>(null);
   const echoDelay = useRef<Tone.FeedbackDelay | null>(null);
+  const reverbReturn = useRef<Tone.Gain | null>(null);
+  const delayReturn = useRef<Tone.Gain | null>(null);
   const startedAt = useRef(0);
   const offsetAtStart = useRef(0);
   const guideIndexRef = useRef(0);
@@ -143,15 +145,25 @@ function App() {
   const keyCount = visibleKeys.filter(n => !isBlack(n)).length;
 
   useEffect(() => {
-    const room = new Tone.Reverb({ decay: 2.8, preDelay: 0.025, wet: 0.32 }).toDestination();
-    const delay = new Tone.FeedbackDelay({ delayTime: 0.24, feedback: 0.22, wet: 0.12 }).toDestination();
+    // Keep the original piano signal dry and route ambience through separate return buses.
+    // This avoids summing duplicate dry signals, which can make the piano sound phasey or dated.
+    const dry = new Tone.Gain(0.92).toDestination();
+    const roomBus = new Tone.Gain(0.1).toDestination();
+    const delayBus = new Tone.Gain(0.035).toDestination();
+    const room = new Tone.Reverb({ decay: 2.4, preDelay: 0.02, wet: 1 });
+    const delay = new Tone.FeedbackDelay({ delayTime: 0.28, feedback: 0.16, wet: 1 });
+    room.connect(roomBus);
+    delay.connect(delayBus);
     reverb.current = room;
     echoDelay.current = delay;
+    reverbReturn.current = roomBus;
+    delayReturn.current = delayBus;
     const fallback = new Tone.PolySynth(Tone.Synth, {
       oscillator: { type: 'triangle' },
       envelope: { attack: 0.008, decay: 0.18, sustain: 0.24, release: 0.7 },
       volume: -8,
-    }).toDestination();
+    });
+    fallback.connect(dry);
     fallback.connect(room);
     fallback.connect(delay);
     synth.current = fallback;
@@ -161,8 +173,9 @@ function App() {
       maxNote: HIGH,
       maxPolyphony: 128,
       onLoadProgress: progress => setAudioStatus(`SALAMANDER CONCERT · ${Math.round(progress * 100)}% LOADED`),
-      onPlayable: () => setAudioStatus('SALAMANDER CONCERT · 8 VELOCITY LAYERS'),
-    }).toDestination();
+      onPlayable: () => setAudioStatus('SALAMANDER GRAND READY · QUALITY UPGRADING'),
+    });
+    instrument.connect(dry);
     instrument.connect(room);
     instrument.connect(delay);
     piano.current = instrument;
@@ -172,10 +185,15 @@ function App() {
       fallback.dispose();
       room.dispose();
       delay.dispose();
+      dry.dispose();
+      roomBus.dispose();
+      delayBus.dispose();
       piano.current = null;
       synth.current = null;
       reverb.current = null;
       echoDelay.current = null;
+      reverbReturn.current = null;
+      delayReturn.current = null;
       cancelAnimationFrame(rafRef.current);
     };
   }, []);
@@ -184,8 +202,8 @@ function App() {
 
   useEffect(() => {
     const amount = echoEnabled ? echoAmount / 100 : 0;
-    if (reverb.current) reverb.current.wet.rampTo(amount * 0.42, 0.08);
-    if (echoDelay.current) echoDelay.current.wet.rampTo(amount * 0.24, 0.08);
+    if (reverbReturn.current) reverbReturn.current.gain.rampTo(amount * 0.28, 0.12);
+    if (delayReturn.current) delayReturn.current.gain.rampTo(amount * 0.14, 0.12);
   }, [echoEnabled, echoAmount]);
 
   const stopClock = useCallback(() => {
