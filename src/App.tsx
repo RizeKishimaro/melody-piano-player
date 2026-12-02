@@ -136,6 +136,14 @@ function App() {
   const [speed, setSpeed] = useState(1);
   const [tonePreset, setTonePreset] = useState<TonePreset>('warm-grand');
   const [showTracks, setShowTracks] = useState(false);
+  const [showSettings, setShowSettings] = useState(false);
+  const [masterVolume, setMasterVolume] = useState(80);
+  const [reverbAmount, setReverbAmount] = useState(32);
+  const [toneLow, setToneLow] = useState(2);
+  const [toneMid, setToneMid] = useState(1.5);
+  const [toneHigh, setToneHigh] = useState(-2.5);
+  const [soundfontUrl, setSoundfontUrl] = useState('https://d-buckner.github.io/salamander-piano/');
+  const [customSoundfontUrl, setCustomSoundfontUrl] = useState('https://d-buckner.github.io/salamander-piano/');
   const fileInput = useRef<HTMLInputElement>(null);
   const synth = useRef<Tone.PolySynth | null>(null);
   const piano = useRef<Piano | null>(null);
@@ -235,6 +243,7 @@ function App() {
     fallback.connect(eq);
     synth.current = fallback;
     const instrument = new Piano({
+      url: soundfontUrl,
       velocities: 8,
       minNote: LOW,
       maxNote: HIGH,
@@ -273,27 +282,27 @@ function App() {
       delayReturn.current = null;
       cancelAnimationFrame(rafRef.current);
     };
-  }, []);
+  }, [soundfontUrl]);
 
-  useEffect(() => { Tone.Destination.volume.value = muted ? -Infinity : 0; }, [muted]);
+  useEffect(() => { Tone.Destination.volume.value = muted || masterVolume === 0 ? -Infinity : 20 * Math.log10(masterVolume / 100); }, [muted, masterVolume]);
 
   useEffect(() => {
-    const amount = echoEnabled ? echoAmount / 100 : 0;
+    const amount = echoEnabled ? reverbAmount / 100 : 0;
     const electro = tonePreset === 'electro-swing';
     warmRoomReturn.current?.gain.rampTo(electro ? 0 : amount * 0.28, 0.12);
     electroRoomReturn.current?.gain.rampTo(electro ? amount * 0.15 : 0, 0.12);
     if (delayReturn.current) delayReturn.current.gain.rampTo(electro ? amount * 0.025 : amount * 0.14, 0.12);
-  }, [echoEnabled, echoAmount, tonePreset]);
+  }, [echoEnabled, reverbAmount, tonePreset]);
 
   useEffect(() => {
     const eq = toneEq.current;
     const compressor = glueCompressor.current;
     if (!eq || !compressor) return;
     if (tonePreset === 'electro-swing') {
-      eq.low.value = -2.5;
+      eq.low.value = toneLow;
       eq.lowFrequency.value = 250;
-      eq.mid.value = 3;
-      eq.high.value = -2;
+      eq.mid.value = toneMid;
+      eq.high.value = toneHigh;
       eq.highFrequency.value = 10000;
       compressor.attack.value = 0.012;
       compressor.ratio.value = 3.5;
@@ -301,10 +310,10 @@ function App() {
       compressor.threshold.value = -18;
       compressor.knee.value = 8;
     } else {
-      eq.low.value = 2;
+      eq.low.value = toneLow;
       eq.lowFrequency.value = 200;
-      eq.mid.value = 1.5;
-      eq.high.value = -2.5;
+      eq.mid.value = toneMid;
+      eq.high.value = toneHigh;
       eq.highFrequency.value = 6500;
       compressor.attack.value = 0.035;
       compressor.ratio.value = 2;
@@ -312,7 +321,7 @@ function App() {
       compressor.threshold.value = -20;
       compressor.knee.value = 12;
     }
-  }, [tonePreset]);
+  }, [tonePreset, toneLow, toneMid, toneHigh]);
 
   const stopClock = useCallback(() => {
     cancelAnimationFrame(rafRef.current);
@@ -585,8 +594,8 @@ function App() {
         <div className="brand"><div className="brand-mark"><AudioLines size={21} /></div><span>melody<span className="brand-dot">.</span></span><span className="brand-tag">PIANO STUDIO</span></div>
         <div className="topbar-right">
           <div className="local-pill"><span className="live-dot" /> LOCAL SESSION</div>
-          <button className="icon-button" title="Keyboard shortcuts" onClick={() => setShowMap(v => !v)}><Keyboard size={17} /></button>
-          <button className="avatar">M</button>
+          <button className="icon-button" title="Key mapping" onClick={() => setShowMap(v => !v)}><Keyboard size={17} /></button>
+          <button className="icon-button" title="Audio settings" onClick={() => setShowSettings(v => !v)}><Settings2 size={17} /></button>
         </div>
       </header>
 
@@ -594,7 +603,8 @@ function App() {
         <aside className="sidebar">
           <div className="side-label">WORKSPACE</div>
           <button className="side-item active"><Music2 size={17} /> Piano Studio</button>
-          <button className="side-item" onClick={() => fileInput.current?.click()}><FileMusic size={17} /> MIDI Library <span className="side-plus"><Plus size={15} /></span></button>
+          <button className="side-item" onClick={() => fileInput.current?.click()}><FileMusic size={17} /> Import MIDI <span className="side-plus"><Plus size={15} /></span></button>
+          <input ref={fileInput} type="file" accept=".mid,.midi,audio/midi,audio/x-midi" hidden onChange={e => void loadFile(e.target.files?.[0])} />
           <div className="side-divider" />
           <div className="side-label">PRACTICE MODES</div>
           <button className={`side-item ${mode === 'tutorial' ? 'selected' : ''}`} onClick={() => changeMode('tutorial')}><GraduationCap size={17} /> Tutorial Mode</button>
@@ -610,13 +620,13 @@ function App() {
         <section className="main-content">
           <div className="page-heading">
             <div><div className="eyebrow">YOUR PRACTICE SPACE <span> / </span> SESSION 01</div><h1>Piano Studio</h1><p>Turn every note into progress.</p></div>
-            <button className="secondary-button" onClick={() => setShowMap(v => !v)}><Keyboard size={16} /> Key mapping</button>
+            <span className="subtle-label">88-KEY INSTRUMENT</span>
           </div>
 
           <section className="song-card">
             <div className="song-art"><div className="art-orbit orbit-one" /><div className="art-orbit orbit-two" /><AudioLines size={38} strokeWidth={1.2} /></div>
             <div className="song-info"><div className="eyebrow">NOW IN YOUR STUDIO</div><h2>{song?.name ?? 'No MIDI selected'}</h2><p>{song ? `${song.notes.length.toLocaleString()} notes · ${song.tracks.length || 1} tracks · ${song.bpm} BPM` : 'Bring a song to life. Load a MIDI file to get started.'}</p><div className="song-tags"><span><FileAudio size={12} /> MIDI FILE</span><span><AudioLines size={12} /> 88-KEY RANGE</span></div></div>
-            <div className="song-actions"><button className="primary-button" onClick={() => fileInput.current?.click()}><Upload size={16} /> Load MIDI</button><input ref={fileInput} type="file" accept=".mid,.midi,audio/midi,audio/x-midi" hidden onChange={e => void loadFile(e.target.files?.[0])} /><span className="file-hint">.MID · .MIDI</span></div>
+            <div className="song-actions"><span className="file-hint">{song ? "MIDI READY" : "IMPORT FROM LEFT PANEL"}</span></div>
           </section>
 
           <div className="section-title-row"><div><div className="eyebrow">CHOOSE YOUR EXPERIENCE</div><h2>Practice mode</h2></div><span className="subtle-label">SELECT A MODE</span></div>
@@ -632,7 +642,7 @@ function App() {
           <section className="piano-panel">
             <div className="panel-toolbar">
               <div className="track-title"><div className="track-dot" /><div><strong>{song?.name ?? 'Waiting for a MIDI file'}</strong><span>{song ? message : 'Load a MIDI file to see notes fall in real time'}</span></div></div>
-              <div className="panel-controls"><label className="tone-preset-control" title="Choose piano tone"><span>TONE</span><select aria-label="Piano tone preset" value={tonePreset} onChange={e => setTonePreset(e.target.value as TonePreset)}><option value="warm-grand">Warm Grand</option><option value="electro-swing">Electro Swing</option></select></label><button className={`pedal-toggle ${sustainPedal ? 'pedal-on' : ''}`} onClick={() => { const next = !sustainPedal; setSustainPedal(next); if (next) piano.current?.pedalDown(); else piano.current?.pedalUp(); }} title="Toggle sustain pedal"><span>PEDAL</span></button><button className={`echo-toggle ${echoEnabled ? 'echo-on' : ''}`} onClick={() => setEchoEnabled(v => !v)} title={echoEnabled ? 'Turn off sustain echo' : 'Turn on sustain echo'}><AudioLines size={13} /><span>ECHO</span></button><label className="echo-level" title="Echo amount"><input aria-label="Echo amount" type="range" min="0" max="100" value={echoAmount} onChange={e => setEchoAmount(Number(e.target.value))} /><span>{echoAmount}%</span></label><span className="audio-status">{audioStatus}</span><span className="mono">{fmtTime(position)} <i>/</i> {fmtTime(song?.duration ?? 0)}</span><button className="icon-button small" onClick={() => setMuted(v => !v)}>{muted ? <VolumeX size={15} /> : <Volume2 size={15} />}</button></div>
+              <div className="panel-controls"><label className="tone-preset-control" title="Choose piano tone"><span>TONE</span><select aria-label="Piano tone preset" value={tonePreset} onChange={e => setTonePreset(e.target.value as TonePreset)}><option value="warm-grand">Warm Grand</option><option value="electro-swing">Electro Swing</option></select></label><button className={`pedal-toggle ${sustainPedal ? 'pedal-on' : ''}`} onClick={() => { const next = !sustainPedal; setSustainPedal(next); if (next) piano.current?.pedalDown(); else piano.current?.pedalUp(); }} title="Toggle sustain pedal"><span>PEDAL</span></button><button className={`echo-toggle ${echoEnabled ? 'echo-on' : ''}`} onClick={() => setEchoEnabled(v => !v)} title={echoEnabled ? 'Turn off sustain echo' : 'Turn on sustain echo'}><AudioLines size={13} /><span>ECHO</span></button><label className="echo-level" title="Echo amount"><input aria-label="Reverb amount" type="range" min="0" max="100" value={reverbAmount} onChange={e => setReverbAmount(Number(e.target.value))} /><span>{reverbAmount}%</span></label><span className="audio-status">{audioStatus}</span><span className="mono">{fmtTime(position)} <i>/</i> {fmtTime(song?.duration ?? 0)}</span><button className="icon-button small" onClick={() => setMuted(v => !v)}>{muted ? <VolumeX size={15} /> : <Volume2 size={15} />}</button></div>
             </div>
             <div className="roll-wrap">
               <div className="roll-grid">
@@ -694,7 +704,7 @@ function App() {
           {showSettings && <section className="settings-panel">
             <div className="settings-header"><div><div className="eyebrow">PERSONALIZE YOUR INSTRUMENT</div><h3>Audio settings</h3><p>Sound source and tone shaping, kept out of the playing area.</p></div><button className="icon-button" onClick={() => setShowSettings(false)} aria-label="Close settings"><X size={17} /></button></div>
             <div className="settings-grid">
-              <div className="setting-field"><span>SOUNDFONT</span><strong className="setting-current">Salamander Grand / Custom d-piano samples</strong><small>The active sample folder is reloaded when you apply a URL below.</small></div>
+              <div className="setting-field"><span>SOUNDFONT</span><strong className="setting-current">{soundfontUrl === "https://d-buckner.github.io/salamander-piano/" ? "Salamander Grand Piano" : "Custom d-piano sample folder"}</strong><small>Active source reloads when a new URL is applied.</small></div>
               <label className="setting-field"><span>CUSTOM SAMPLE URL</span><input value={customSoundfontUrl} onChange={e => setCustomSoundfontUrl(e.target.value)} placeholder="https://example.com/piano-samples/" /><button className="setting-apply" onClick={() => { const url = customSoundfontUrl.trim(); if (/^https?:\/\//i.test(url)) setSoundfontUrl(url); }}>Apply sample folder</button></label>
               <label className="setting-field"><span>MASTER VOLUME · {masterVolume}%</span><input type="range" min="0" max="100" value={masterVolume} onChange={e => setMasterVolume(Number(e.target.value))} /></label>
               <label className="setting-field"><span>REVERB / ROOM · {reverbAmount}%</span><input type="range" min="0" max="100" value={reverbAmount} onChange={e => setReverbAmount(Number(e.target.value))} /></label>
