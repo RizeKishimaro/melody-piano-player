@@ -13,7 +13,9 @@ type Mode = 'tutorial' | 'follow' | 'score' | 'free';
 type TonePreset = 'warm-grand' | 'electro-swing';
 type NoteEvent = { id: number; midi: number; name: string; time: number; duration: number; velocity: number; track: string };
 type PedalEvent = { time: number; value: number };
-type Song = { name: string; duration: number; bpm: number; notes: NoteEvent[]; tracks: string[]; pedalEvents: PedalEvent[] };
+type TrackRole = 'piano' | 'band' | 'mute';
+type MidiTrackInfo = { id: string; name: string; instrumentName: string; programNumber: number; family: string; percussion: boolean; channel: number; noteCount: number; defaultRole: TrackRole };
+type Song = { name: string; duration: number; bpm: number; notes: NoteEvent[]; backingNotes: NoteEvent[]; tracks: MidiTrackInfo[]; pedalEvents: PedalEvent[] };
 type HitState = 'hit' | 'miss' | 'pending';
 
 const LOW = 21;
@@ -100,22 +102,57 @@ function visibleNotes(song: Song, position: number): NoteEvent[] {
 
 function parseMidi(buffer: ArrayBuffer, fileName: string): Song {
   const midi = new Midi(buffer);
-  const notes: NoteEvent[] = [];
+  const allNotes: (NoteEvent & { trackId: string })[] = [];
   const pedalEvents: PedalEvent[] = [];
+  const tracks: MidiTrackInfo[] = [];
   let id = 0;
-  const trackNames: string[] = [];
   midi.tracks.forEach((track, trackIndex) => {
-    trackNames.push(track.name || `Track ${trackIndex + 1}`);
+    const trackId = `track-${trackIndex}`;
+    const name = track.name?.trim() || `Track ${trackIndex + 1}`;
+    const instrument = track.instrument;
+    const programNumber = Number.isFinite(instrument?.number) ? instrument.number : -1;
+    const family = String(instrument?.family || 'Other');
+    const percussion = Boolean(instrument?.percussion) || track.channel === 9;
+    const pianoKeyword = /piano|keys?|keyboard|electrics*piano|rhodes|clavinet/i.test(name);
+    const gmPiano = programNumber >= 0 && programNumber <= 7;
+    const isPiano = !percussion && (gmPiano || pianoKeyword);
+    tracks.push({
+      id: trackId, name, instrumentName: instrument?.name || (percussion ? 'Drum Kit' : family),
+      programNumber, family, percussion, channel: track.channel, noteCount: track.notes.length,
+      defaultRole: isPiano ? 'piano' : 'band',
+    });
     (track.controlChanges[64] ?? []).forEach(event => pedalEvents.push({ time: event.time, value: event.value }));
-    track.notes.forEach(note => notes.push({
+    track.notes.forEach(note => allNotes.push({
       id: id++, midi: note.midi, name: noteName(note.midi), time: note.time,
-      duration: note.duration, velocity: note.velocity, track: track.name || `Track ${trackIndex + 1}`,
+      duration: note.duration, velocity: note.velocity, track: name, trackId,
     }));
   });
+  // Some MIDI files omit program changes or label every track as a generic instrument.
+  // In that case, promote the densest melodic (non-percussion) track(s) so the player
+  // still receives a useful piano part instead of an empty piano roll.
+  if (allNotes.length && !tracks.some(track => track.defaultRole === 'piano')) {
+    const melodic = tracks.filter(track => !track.percussion && track.noteCount > 0)
+      .sort((a, b) => b.noteCount - a.noteCount);
+    if (melodic.length) {
+      const max = melodic[0].noteCount;
+      const fallback = melodic.filter(track => track.noteCount >= Math.max(4, max * 0.65)).slice(0, 2);
+      fallback.forEach(track => { track.defaultRole = 'piano'; });
+    }
+  }
+  const roleByTrack = new Map(tracks.map(track => [track.id, track.defaultRole]));
+  const pianoNotes = allNotes.filter(note => roleByTrack.get(note.trackId) === 'piano');
+  const backingNotes = allNotes.filter(note => roleByTrack.get(note.trackId) === 'band');
+  const notes = pianoNotes.length ? pianoNotes : allNotes.filter(note => !tracks.find(t => t.id === note.trackId)?.percussion);
   notes.sort((a, b) => a.time - b.time || a.midi - b.midi);
+  backingNotes.sort((a, b) => a.time - b.time || a.midi - b.midi);
   pedalEvents.sort((a, b) => a.time - b.time);
-  const last = notes.reduce((end, note) => Math.max(end, note.time + note.duration), 0);
-  return { name: fileName.replace(/\.(mid|midi)$/i, ''), duration: Math.max(midi.duration, last), bpm: Math.round(midi.header.tempos[0]?.bpm ?? 120), notes, tracks: trackNames, pedalEvents };
+  const last = allNotes.reduce((end, note) => Math.max(end, note.time + note.duration), 0);
+  return {
+    name: fileName.replace(/\\.(mid|midi)$/i, ''),
+    duration: Math.max(midi.duration, last),
+    bpm: Math.round(midi.header.tempos[0]?.bpm ?? 120),
+    notes, backingNotes, tracks, pedalEvents,
+  };
 }
 
 function App() {
@@ -135,6 +172,8 @@ function App() {
   const [speed, setSpeed] = useState(1);
   const [tonePreset, setTonePreset] = useState<TonePreset>('warm-grand');
   const [showTracks, setShowTracks] = useState(false);
+  const [trackRoles, setTrackRoles] = useState<Record<string, TrackRole>>({});
+  const [backingVolume, setBackingVolume] = useState(48);
   const [showSettings, setShowSettings] = useState(false);
   const [masterVolume, setMasterVolume] = useState(80);
   const [reverbAmount, setReverbAmount] = useState(32);
@@ -145,6 +184,10 @@ function App() {
   const [customSoundfontUrl, setCustomSoundfontUrl] = useState('https://d-buckner.github.io/salamander-piano/');
   const fileInput = useRef<HTMLInputElement>(null);
   const synth = useRef<Tone.PolySynth | null>(null);
+  const bandSynth = useRef<Tone.PolySynth | null>(null);
+  const bandGain = useRef<Tone.Gain | null>(null);
+  const drumKick = useRef<Tone.MembraneSynth | null>(null);
+  const drumNoise = useRef<Tone.NoiseSynth | null>(null);
   const piano = useRef<Piano | null>(null);
   const reverb = useRef<Tone.Reverb | null>(null);
   const electroReverb = useRef<Tone.Reverb | null>(null);
@@ -234,6 +277,15 @@ function App() {
     electroRoomReturn.current = electroRoomBus;
     echoDelay.current = delay;
     delayReturn.current = delayBus;
+    const accompanimentGain = new Tone.Gain(0.48).toDestination();
+    const accompaniment = new Tone.PolySynth(Tone.Synth, { oscillator: { type: 'triangle' }, envelope: { attack: 0.035, decay: 0.25, sustain: 0.48, release: 0.8 }, volume: -11 });
+    accompaniment.connect(accompanimentGain);
+    const kick = new Tone.MembraneSynth({ pitchDecay: 0.025, octaves: 5, oscillator: { type: 'sine' }, envelope: { attack: 0.001, decay: 0.32, sustain: 0.01, release: 0.25 } }).connect(accompanimentGain);
+    const noise = new Tone.NoiseSynth({ noise: { type: 'white' }, envelope: { attack: 0.001, decay: 0.09, sustain: 0 } }).connect(accompanimentGain);
+    bandSynth.current = accompaniment;
+    bandGain.current = accompanimentGain;
+    drumKick.current = kick;
+    drumNoise.current = noise;
     const fallback = new Tone.PolySynth(Tone.Synth, {
       oscillator: { type: 'triangle' },
       envelope: { attack: 0.008, decay: 0.18, sustain: 0.24, release: 0.7 },
@@ -256,6 +308,14 @@ function App() {
     return () => {
       instrument.dispose();
       fallback.dispose();
+      accompaniment.dispose();
+      accompanimentGain.dispose();
+      kick.dispose();
+      noise.dispose();
+      bandSynth.current = null;
+      bandGain.current = null;
+      drumKick.current = null;
+      drumNoise.current = null;
       room.dispose();
       electroRoom.dispose();
       roomFilter.dispose();
@@ -284,6 +344,7 @@ function App() {
   }, [soundfontUrl]);
 
   useEffect(() => { Tone.Destination.volume.value = muted || masterVolume === 0 ? -Infinity : 20 * Math.log10(masterVolume / 100); }, [muted, masterVolume]);
+  useEffect(() => { bandGain.current?.gain.rampTo(backingVolume / 100, 0.08); }, [backingVolume]);
 
   useEffect(() => {
     const amount = echoEnabled ? reverbAmount / 100 : 0;
@@ -356,6 +417,7 @@ function App() {
       const parsed = parseMidi(await file.arrayBuffer(), file.name);
       if (!parsed.notes.length) { setMessage('This MIDI file contains no playable notes'); return; }
       setSong(parsed);
+      setTrackRoles(Object.fromEntries(parsed.tracks.map(track => [track.id, track.defaultRole])));
       setMode('follow');
       setPosition(0);
       positionRef.current = 0;
@@ -382,6 +444,21 @@ function App() {
     const microVariation = 1 + (Math.random() * 0.036 - 0.018);
     return Math.max(0.025, Math.min(1, Math.pow(normalized, 1.3) * microVariation));
   }, [tonePreset]);
+
+  const playBackingNote = useCallback((note: NoteEvent, audioTime: number) => {
+    const track = song?.tracks.find(item => item.id === (note as NoteEvent & { trackId?: string }).trackId);
+    const role = track ? (trackRoles[track.id] ?? track.defaultRole) : 'band';
+    if (role !== 'band') return;
+    const velocity = Math.max(0.08, Math.min(0.9, note.velocity * 0.58));
+    if (track?.percussion) {
+      if (note.midi < 48) drumKick.current?.triggerAttackRelease('C1', '8n', audioTime, velocity);
+      else drumNoise.current?.triggerAttackRelease('16n', audioTime, velocity * 0.72);
+      return;
+    }
+    const bass = /bass/i.test(track?.family || track?.instrumentName || track?.name || '') || note.midi < 48;
+    const pitch = Tone.Frequency(note.midi, 'midi');
+    bandSynth.current?.triggerAttackRelease(pitch, Math.max(0.08, Math.min(note.duration, 2.5)), audioTime, velocity);
+  }, [song, trackRoles]);
 
   const playSound = useCallback(async (midi: number, velocity = 0.8) => {
     await Tone.start();
@@ -448,6 +525,12 @@ function App() {
       Tone.Transport.bpm.value = 120 * speed;
       Tone.Transport.seconds = positionRef.current;
       if (mode === 'score' || mode === 'tutorial') {
+        song.backingNotes.forEach(note => {
+          const trackRole = trackRoles[note.trackId] ?? song.tracks.find(track => track.id === note.trackId)?.defaultRole;
+          if (trackRole === 'band' && note.time >= positionRef.current - 0.025) {
+            Tone.Transport.schedule(audioTime => playBackingNote(note, audioTime), note.time);
+          }
+        });
         song.pedalEvents.forEach(event => {
           if (event.time >= positionRef.current - 0.025) {
             Tone.Transport.schedule(audioTime => {
@@ -500,7 +583,7 @@ function App() {
       rafRef.current = requestAnimationFrame(tick);
     };
     rafRef.current = requestAnimationFrame(tick);
-  }, [song, mode, speed, markHit, stopClock, shapeVelocity]);
+  }, [song, mode, speed, markHit, stopClock, shapeVelocity, trackRoles, playBackingNote]);
 
   const togglePlayback = useCallback(() => {
     if (!song) return;
@@ -701,7 +784,15 @@ function App() {
             </div>
             <p className="settings-note">Changing the sample folder reloads the piano samples. Custom URLs must provide d-piano-compatible samples. Standard .sf2 files are not loaded directly by the current sampler.</p>
           </section>}
-          {showTracks && <div className="track-popover"><div><strong>MIDI tracks</strong><button onClick={() => setShowTracks(false)}><X size={15} /></button></div>{song?.tracks.length ? song.tracks.map((track, i) => <span key={i}><i />{track}</span>) : <p>No track data available</p>}</div>}
+          {showTracks && <section className="track-popover track-mixer"><div><strong>Track / Instrument Mixer</strong><button onClick={() => setShowTracks(false)} aria-label="Close mixer"><X size={15} /></button></div>
+            <label className="band-volume"><span>BACKING BAND VOLUME</span><input aria-label="Backing band volume" type="range" min="0" max="100" value={backingVolume} onChange={e => setBackingVolume(Number(e.target.value))} /><b>{backingVolume}%</b></label>
+            {song?.tracks.length ? song.tracks.map(track => <div className="mixer-track" key={track.id}>
+              <div className="mixer-track-name"><i className={track.percussion ? 'drum-dot' : ''} /><span><strong>{track.name}</strong><small>{track.instrumentName} · {track.percussion ? 'Drums' : track.family} · {track.noteCount} notes</small></span></div>
+              <select aria-label={`Role for ${track.name}`} value={trackRoles[track.id] ?? track.defaultRole} onChange={e => setTrackRoles(current => ({ ...current, [track.id]: e.target.value as TrackRole }))}>
+                <option value="piano">You Play (Piano)</option><option value="band">Band Auto-Play</option><option value="mute">Mute</option>
+              </select>
+            </div>) : <p>No track data available</p>}
+            <p className="mixer-note">Piano tracks alone appear in Follow Along and Score Mode. Override any track role here.</p></section>}
           {showMap && <section className="keymap-panel"><div className="keymap-header"><div><div className="eyebrow">FULL RANGE INPUT</div><h3>Laptop keyboard map</h3><p>44 physical keys × 2 layers = 88 piano notes. Hold Shift for the upper layer.</p></div><button className="icon-button" onClick={() => setShowMap(false)}><X size={17} /></button></div>{keyMapRows.map((row, index) => <div className="keymap-row" key={index}><span className="layer-label">{row.label}</span><div className="keymap-keys">{[...row.white.map((code, i) => ({ code, midi: row.root + [0,2,4,5,7,9,11][i] })), ...row.black.map((code, i) => ({ code, midi: row.root + [1,3,6,8,10][i] }))].sort((a,b) => a.midi-b.midi).map(item => <div className="keymap-key" key={item.code}><kbd>{row.layer === 'shift' ? '⇧ ' : row.layer === 'ctrl' ? 'Ctrl ' : ''}{keyLabel(item.code)}</kbd><span>{noteName(item.midi)}</span></div>)}</div></div>)}<p className="keymap-hint">Ctrl maps A0–B1 across the Z–M and Q–U shapes. Alt maps A1–B2 across the same two shapes. Shift maps the core shapes two octaves higher.</p></section>}
           <footer><span>MELODY PIANO STUDIO <i>·</i> LOCAL MIDI ENGINE</span><span><CircleHelp size={13} /> Press <kbd>SPACE</kbd> to play / pause</span></footer>
         </section>
