@@ -105,7 +105,6 @@ function parseMidi(buffer: ArrayBuffer, fileName: string): Song {
   const allNotes: (NoteEvent & { trackId: string })[] = [];
   const pedalEvents: PedalEvent[] = [];
   const tracks: MidiTrackInfo[] = [];
-  const hasNonDefaultProgram = midi.tracks.some(track => Number(track.instrument?.number ?? 0) > 0);
   let id = 0;
   midi.tracks.forEach((track, trackIndex) => {
     const trackId = `track-${trackIndex}`;
@@ -114,8 +113,9 @@ function parseMidi(buffer: ArrayBuffer, fileName: string): Song {
     const programNumber = Number.isFinite(instrument?.number) ? instrument.number : -1;
     const family = String(instrument?.family || 'Other');
     const percussion = Boolean(instrument?.percussion) || track.channel === 9;
-    const pianoKeyword = /piano|keys?|keyboard|electrics*piano|rhodes|clavinet/i.test(name);
-    const gmPiano = hasNonDefaultProgram && programNumber >= 0 && programNumber <= 7;
+    const pianoKeyword = /\b(piano|keys?|keyboard|electric\s*piano|rhodes|clavinet)\b/i.test(name)
+      || /\b(piano|keys?|keyboard|electric\s*piano|rhodes|clavinet)\b/i.test(instrument?.name || '');
+    const gmPiano = (programNumber >= 0 && programNumber <= 7) || family.trim().toLowerCase() === 'piano';
     const isPiano = !percussion && (gmPiano || pianoKeyword);
     tracks.push({
       id: trackId, name, instrumentName: instrument?.name || (percussion ? 'Drum Kit' : family),
@@ -143,7 +143,7 @@ function parseMidi(buffer: ArrayBuffer, fileName: string): Song {
   const roleByTrack = new Map(tracks.map(track => [track.id, track.defaultRole]));
   const pianoNotes = allNotes.filter(note => roleByTrack.get(note.trackId) === 'piano');
   const backingNotes = allNotes.filter(note => roleByTrack.get(note.trackId) === 'band');
-  const notes = pianoNotes.length ? pianoNotes : allNotes.filter(note => !tracks.find(t => t.id === note.trackId)?.percussion);
+  const notes = pianoNotes;
   notes.sort((a, b) => a.time - b.time || a.midi - b.midi);
   backingNotes.sort((a, b) => a.time - b.time || a.midi - b.midi);
   pedalEvents.sort((a, b) => a.time - b.time);
@@ -490,7 +490,7 @@ function App() {
       Tone.Transport.stop();
       Tone.Transport.cancel(0);
       Tone.Transport.seconds = from;
-      song?.backingNotes.forEach(note => {
+      song?.allNotes.forEach(note => {
         const role = trackRoles[note.trackId] ?? song.tracks.find(track => track.id === note.trackId)?.defaultRole;
         if (role === 'band' && note.time >= from && note.time < to) {
           Tone.Transport.schedule(audioTime => playBackingNote(note, audioTime), note.time);
@@ -549,7 +549,7 @@ function App() {
             setMessage('Beautiful performance — piece completed!');
             stopClock();
           } else {
-            playFollowBridge(group[0]?.time ?? positionRef.current, nextTime);
+            playFollowBridge(positionRef.current, nextTime);
           }
         }
       } else {
@@ -580,7 +580,7 @@ function App() {
       Tone.Transport.bpm.value = 120 * speed;
       Tone.Transport.seconds = positionRef.current;
       if (mode === 'score' || mode === 'tutorial') {
-        song.backingNotes.forEach(note => {
+        song.allNotes.forEach(note => {
           const trackRole = trackRoles[note.trackId] ?? song.tracks.find(track => track.id === note.trackId)?.defaultRole;
           if (trackRole === 'band' && note.time >= positionRef.current - 0.025) {
             Tone.Transport.schedule(audioTime => playBackingNote(note, audioTime), note.time);
