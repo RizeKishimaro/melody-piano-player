@@ -293,7 +293,6 @@ function App() {
       eq.low.value = -2.5;
       eq.lowFrequency.value = 250;
       eq.mid.value = 3;
-      eq.midFrequency.value = 3000;
       eq.high.value = -2;
       eq.highFrequency.value = 10000;
       compressor.attack.value = 0.012;
@@ -305,7 +304,6 @@ function App() {
       eq.low.value = 2;
       eq.lowFrequency.value = 200;
       eq.mid.value = 1.5;
-      eq.midFrequency.value = 1000;
       eq.high.value = -2.5;
       eq.highFrequency.value = 6500;
       compressor.attack.value = 0.035;
