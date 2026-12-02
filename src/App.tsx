@@ -71,7 +71,7 @@ function App() {
   const [hits, setHits] = useState<Record<number, HitState>>({});
   const [pressed, setPressed] = useState<Set<number>>(new Set());
   const [showMap, setShowMap] = useState(false);
-    const [muted, setMuted] = useState(false);
+  const [muted, setMuted] = useState(false);
   const [octave, setOctave] = useState(4);
   const [message, setMessage] = useState('Load a MIDI file to begin your session');
   const [speed, setSpeed] = useState(1);
@@ -366,9 +366,9 @@ function App() {
                   {Array.from({ length: 9 }, (_, i) => <div className="octave-line" key={i} style={{ top: `${i * 12.5}%` }} />)}
                   <div className="roll-glow" />
                   {song && currentNotes.map(note => {
-                    const y = 100 - ((note.midi - LOW) / (HIGH - LOW)) * 100;
-                    const x = ((note.time - position + 5.5) / 5.5) * 100;
-                    const width = Math.max(0.7, (note.duration / 5.5) * 100);
+                    const x = ((note.midi - LOW) / (HIGH - LOW + 1)) * 100;
+                    const y = 100 - ((note.time - position) / 5.5) * 100;
+                    const height = Math.max(2, (note.duration / 5.5) * 100);
                     const hit = hits[note.id];
                     const isTarget = mode === 'follow' && activeGroupIds.has(note.id);
                     return <div key={note.id} className={`fall-note ${isBlack(note.midi) ? 'black-note' : ''} ${isTarget ? 'target-note' : ''} ${hit === 'hit' ? 'hit-note' : ''} ${hit === 'miss' ? 'miss-note' : ''}`} style={{ left: `${x}%`, top: `${y}%`, width: `${100 / (HIGH - LOW + 1) * 1.35}%`, height: `${Math.min(height, 100)}%` }} title={`${note.name} · ${note.track}`}><span>{note.name}</span></div>;
