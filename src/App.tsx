@@ -635,11 +635,12 @@ function App() {
       if (!group) { resetSession(); return; }
       setMessage('Your turn — play the highlighted notes');
       setPlaying(true);
+      if (group[0].time > positionRef.current + 0.01) playFollowBridge(positionRef.current, group[0].time);
     } else {
       if (positionRef.current >= song.duration) resetSession();
       startClock();
     }
-  }, [song, playing, mode, noteGroup, guideIndex, stopClock, resetSession, startClock]);
+  }, [song, playing, mode, noteGroup, guideIndex, stopClock, resetSession, startClock, playFollowBridge]);
 
   useEffect(() => {
     if (!song || mode !== 'follow' || !playing) return;
