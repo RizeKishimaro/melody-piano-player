@@ -56,7 +56,7 @@ function parseMidi(buffer: ArrayBuffer, fileName: string): Song {
   let id = 0;
   const trackNames: string[] = [];
   midi.tracks.forEach((track, trackIndex) => {
-    if (track.name) trackNames.push(track.name);
+    trackNames.push(track.name || `Track ${trackIndex + 1}`);
     track.notes.forEach(note => notes.push({
       id: id++, midi: note.midi, name: noteName(note.midi), time: note.time,
       duration: note.duration, velocity: note.velocity, track: track.name || `Track ${trackIndex + 1}`,
