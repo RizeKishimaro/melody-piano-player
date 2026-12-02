@@ -50,6 +50,24 @@ KEY_CODES.forEach((code, index) => {
 const mappedMidi = new Map<string, number>();
 keyboardMap.forEach((value, midi) => mappedMidi.set(`${value.shifted ? 'Shift+' : ''}${value.code}`, midi));
 
+function lowerBound(notes: NoteEvent[], time: number): number {
+  let low = 0;
+  let high = notes.length;
+  while (low < high) {
+    const middle = (low + high) >>> 1;
+    if (notes[middle].time < time) low = middle + 1;
+    else high = middle;
+  }
+  return low;
+}
+
+function visibleNotes(song: Song, position: number): NoteEvent[] {
+  const start = lowerBound(song.notes, position - 0.4);
+  let end = start;
+  while (end < song.notes.length && song.notes[end].time <= position + 5.5) end += 1;
+  return song.notes.slice(start, end);
+}
+
 function parseMidi(buffer: ArrayBuffer, fileName: string): Song {
   const midi = new Midi(buffer);
   const notes: NoteEvent[] = [];
@@ -93,6 +111,8 @@ function App() {
   const heldRef = useRef<Set<number>>(new Set());
   const pressedCodesRef = useRef<Map<string, number>>(new Map());
   const playedNotesRef = useRef<Set<number>>(new Set());
+  const playbackIndexRef = useRef(0);
+  const judgementIndexRef = useRef(0);
   const rafRef = useRef<number>(0);
   const noteGroup = useMemo(() => {
     if (!song) return [] as NoteEvent[][];
@@ -109,7 +129,7 @@ function App() {
   const totalMisses = Object.values(hits).filter(v => v === 'miss').length;
   const judgedCount = totalHits + totalMisses;
   const accuracy = judgedCount ? Math.round(totalHits / judgedCount * 100) : 100;
-  const currentNotes = song?.notes.filter(n => n.time >= position - 0.4 && n.time <= position + 5.5) ?? [];
+  const currentNotes = useMemo(() => song ? visibleNotes(song, position) : [], [song, position]);
   const visibleStart = Math.min(HIGH - 35, Math.max(LOW, octave * 12 - 12));
   const visibleKeys = Array.from({ length: 36 }, (_, i) => Math.min(HIGH, Math.max(LOW, visibleStart + i))).filter((n, i, arr) => arr.indexOf(n) === i);
   const keyCount = visibleKeys.filter(n => !isBlack(n)).length;
@@ -159,6 +179,8 @@ function App() {
     heldRef.current.clear();
     pressedCodesRef.current.clear();
     playedNotesRef.current.clear();
+    playbackIndexRef.current = 0;
+    judgementIndexRef.current = 0;
   }, [stopClock]);
 
   const loadFile = useCallback(async (file?: File) => {
@@ -177,6 +199,8 @@ function App() {
       hitsRef.current = {};
       stopClock();
       playedNotesRef.current.clear();
+      playbackIndexRef.current = 0;
+      judgementIndexRef.current = 0;
       setMessage(`Loaded ${parsed.notes.length.toLocaleString()} notes across ${parsed.tracks.length || 1} track(s)`);
     } catch (error) {
       setMessage(error instanceof Error ? error.message : 'Unable to read this MIDI file');
@@ -245,8 +269,9 @@ function App() {
       const next = offsetAtStart.current + ((performance.now() - startedAt.current) / 1000) * speed;
       const clamped = Math.min(song.duration, next);
       if (mode === 'score') {
-        song.notes.forEach(note => {
-          if (note.time >= previous - 0.025 && note.time <= clamped && !playedNotesRef.current.has(note.id)) {
+        while (playbackIndexRef.current < song.notes.length && song.notes[playbackIndexRef.current].time <= clamped) {
+          const note = song.notes[playbackIndexRef.current++];
+          if (note.time >= previous - 0.025 && !playedNotesRef.current.has(note.id)) {
             playedNotesRef.current.add(note.id);
             if (piano.current?.loaded) {
               const noteTime = Tone.now();
@@ -257,14 +282,15 @@ function App() {
               synth.current?.triggerAttackRelease(Tone.Frequency(note.midi, 'midi'), Math.max(0.08, note.duration), Tone.now(), Math.max(0.08, note.velocity));
             }
           }
-        });
+        }
       }
       positionRef.current = clamped;
       setPosition(clamped);
       if (mode === 'score') {
-        song.notes.forEach(note => {
-          if (hitsRef.current[note.id] === undefined && clamped > note.time + 0.25) markHit(note.id, 'miss');
-        });
+        while (judgementIndexRef.current < song.notes.length && clamped > song.notes[judgementIndexRef.current].time + 0.25) {
+          const note = song.notes[judgementIndexRef.current++];
+          if (hitsRef.current[note.id] === undefined) markHit(note.id, 'miss');
+        }
       }
       if (clamped >= song.duration) { stopClock(); return; }
       rafRef.current = requestAnimationFrame(tick);
@@ -316,6 +342,10 @@ function App() {
     positionRef.current = value;
     setPosition(value);
     playedNotesRef.current.clear();
+    if (song) {
+      playbackIndexRef.current = lowerBound(song.notes, value - 0.025);
+      judgementIndexRef.current = lowerBound(song.notes, value - 0.25);
+    }
     if (mode === 'follow' && song) {
       const index = noteGroup.findIndex(group => group[0].time >= value);
       const nextIndex = index < 0 ? noteGroup.length : index;
