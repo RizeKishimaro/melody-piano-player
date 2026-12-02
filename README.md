@@ -15,6 +15,7 @@ A local-first MIDI piano learning game with a falling-note piano roll, three pra
 - Salamander Grand Piano V3 concert-grand samples with 8 target velocity layers, progressive loading, and 128-voice polyphony.
 - MIDI sustain-pedal (CC64) events are preserved during Tutorial and Score playback; seeking restores the pedal state, and a manual pedal control is available for live playing.
 - Adjustable concert-room reverb and subtle echo, mixed on separate effect-return buses to keep the dry piano signal clear.
+- MIDI audio events are scheduled on Tone.js/Web Audio's audio clock, independently of animation-frame rendering, so playback continues when the app is in a background tab (subject to browser/OS power and audio policies).
 - Local MIDI playback; no account or application backend required (sample audio is fetched from the d-piano sample host).
 
 ## Stack
