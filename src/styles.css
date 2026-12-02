@@ -4,3 +4,6 @@
 @media(max-width:420px){.main-content{padding-left:10px;padding-right:10px}.local-pill{display:none}.song-art{width:52px;height:52px}.song-tags{gap:4px}.song-tags span{padding:4px}.song-info p{max-width:150px}.secondary-button{font-size:0;width:35px;justify-content:center;padding:0}.secondary-button svg{width:17px}.track-title span{max-width:135px}.roll-wrap{height:170px}.stats-row{grid-template-columns:repeat(3,1fr)}.stat-card{display:grid;grid-template-columns:25px 1fr}.stat-card small{display:none}.player-left .icon-button:nth-child(2),.player-left .icon-button:nth-child(4){display:none}}
 
 .audio-status{font:8px 'DM Mono',monospace;letter-spacing:.4px;color:#88cdb0;white-space:nowrap}.audio-status:empty{display:none}@media(max-width:760px){.audio-status{display:none}}
+
+/* Four distinct learning modes on wide screens; existing breakpoints collapse this for smaller displays. */
+.mode-grid{grid-template-columns:repeat(4,minmax(0,1fr))}@media(max-width:1050px){.mode-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
