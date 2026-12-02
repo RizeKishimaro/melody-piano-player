@@ -71,11 +71,9 @@ function App() {
   const [hits, setHits] = useState<Record<number, HitState>>({});
   const [pressed, setPressed] = useState<Set<number>>(new Set());
   const [showMap, setShowMap] = useState(false);
-  const [volume, setVolume] = useState(0.72);
-  const [muted, setMuted] = useState(false);
+    const [muted, setMuted] = useState(false);
   const [octave, setOctave] = useState(4);
   const [message, setMessage] = useState('Load a MIDI file to begin your session');
-  const [dragging, setDragging] = useState(false);
   const [speed, setSpeed] = useState(1);
   const [showTracks, setShowTracks] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -86,6 +84,8 @@ function App() {
   const hitsRef = useRef<Record<number, HitState>>({});
   const positionRef = useRef(0);
   const heldRef = useRef<Set<number>>(new Set());
+  const pressedCodesRef = useRef<Map<string, number>>(new Map());
+  const playedNotesRef = useRef<Set<number>>(new Set());
   const rafRef = useRef<number>(0);
   const noteGroup = useMemo(() => {
     if (!song) return [] as NoteEvent[][];
@@ -117,7 +117,7 @@ function App() {
     return () => { player.dispose(); synth.current = null; cancelAnimationFrame(rafRef.current); };
   }, []);
 
-  useEffect(() => { Tone.Destination.volume.value = muted ? -Infinity : Tone.gainToDb(volume); }, [volume, muted]);
+  useEffect(() => { Tone.Destination.volume.value = muted ? -Infinity : 0; }, [muted]);
 
   const stopClock = useCallback(() => {
     cancelAnimationFrame(rafRef.current);
@@ -134,6 +134,8 @@ function App() {
     hitsRef.current = {};
     setPressed(new Set());
     heldRef.current.clear();
+    pressedCodesRef.current.clear();
+    playedNotesRef.current.clear();
   }, [stopClock]);
 
   const loadFile = useCallback(async (file?: File) => {
@@ -150,12 +152,13 @@ function App() {
       guideIndexRef.current = 0;
       setHits({});
       hitsRef.current = {};
-      setPlaying(false);
+      stopClock();
+      playedNotesRef.current.clear();
       setMessage(`Loaded ${parsed.notes.length.toLocaleString()} notes across ${parsed.tracks.length || 1} track(s)`);
     } catch (error) {
       setMessage(error instanceof Error ? error.message : 'Unable to read this MIDI file');
     }
-  }, []);
+  }, [stopClock]);
 
   const playSound = useCallback(async (midi: number, duration = 0.42, velocity = 0.8) => {
     await Tone.start();
@@ -184,6 +187,9 @@ function App() {
           const nextIndex = guideIndexRef.current + 1;
           guideIndexRef.current = nextIndex;
           setGuideIndex(nextIndex);
+          const nextTime = noteGroup[nextIndex]?.[0]?.time ?? song.duration;
+          positionRef.current = nextTime;
+          setPosition(nextTime);
           if (nextIndex >= noteGroup.length) { setMessage('Beautiful performance — piece completed!'); stopClock(); }
         }
       } else {
@@ -205,9 +211,19 @@ function App() {
     startedAt.current = performance.now();
     offsetAtStart.current = positionRef.current;
     setPlaying(true);
+    void Tone.start();
     const tick = () => {
+      const previous = positionRef.current;
       const next = offsetAtStart.current + ((performance.now() - startedAt.current) / 1000) * speed;
       const clamped = Math.min(song.duration, next);
+      if (mode === 'score') {
+        song.notes.forEach(note => {
+          if (note.time >= previous - 0.025 && note.time <= clamped && !playedNotesRef.current.has(note.id)) {
+            playedNotesRef.current.add(note.id);
+            synth.current?.triggerAttackRelease(Tone.Frequency(note.midi, 'midi'), Math.max(0.08, note.duration), Tone.now(), Math.max(0.08, note.velocity));
+          }
+        });
+      }
       positionRef.current = clamped;
       setPosition(clamped);
       if (mode === 'score') {
@@ -247,31 +263,24 @@ function App() {
       if (event.code === 'Space') { event.preventDefault(); togglePlayback(); return; }
       if (event.code === 'Escape') { stopClock(); return; }
       const midi = mappedMidi.get(`${event.shiftKey ? 'Shift+' : ''}${event.code}`);
-      if (midi !== undefined) { event.preventDefault(); void pressNote(midi); }
+      if (midi !== undefined) { event.preventDefault(); pressedCodesRef.current.set(event.code, midi); void pressNote(midi); }
     };
     const up = (event: KeyboardEvent) => {
-      const midi = mappedMidi.get(`${event.shiftKey ? 'Shift+' : ''}${event.code}`) ?? mappedMidi.get(event.code);
-      if (midi !== undefined) releaseNote(midi);
+      const midi = pressedCodesRef.current.get(event.code);
+      if (midi !== undefined) { releaseNote(midi); pressedCodesRef.current.delete(event.code); }
     };
     window.addEventListener('keydown', down);
     window.addEventListener('keyup', up);
-    window.addEventListener('blur', () => { heldRef.current.clear(); setPressed(new Set()); });
-    return () => { window.removeEventListener('keydown', down); window.removeEventListener('keyup', up); };
+    const blur = () => { heldRef.current.clear(); pressedCodesRef.current.clear(); setPressed(new Set()); };
+    window.addEventListener('blur', blur);
+    return () => { window.removeEventListener('keydown', down); window.removeEventListener('keyup', up); window.removeEventListener('blur', blur); };
   }, [togglePlayback, stopClock, pressNote, releaseNote]);
-
-  useEffect(() => {
-    if (!song || mode === 'free' || mode === 'follow') return;
-    const timer = window.setInterval(() => {
-      const now = positionRef.current;
-      if (now >= song.duration) return;
-    }, 100);
-    return () => window.clearInterval(timer);
-  }, [song, mode]);
 
   const seek = (next: number) => {
     const value = Math.max(0, Math.min(song?.duration ?? 0, next));
     positionRef.current = value;
     setPosition(value);
+    playedNotesRef.current.clear();
     if (mode === 'follow' && song) {
       const index = noteGroup.findIndex(group => group[0].time >= value);
       const nextIndex = index < 0 ? noteGroup.length : index;
@@ -362,7 +371,7 @@ function App() {
                     const width = Math.max(0.7, (note.duration / 5.5) * 100);
                     const hit = hits[note.id];
                     const isTarget = mode === 'follow' && activeGroupIds.has(note.id);
-                    return <div key={note.id} className={`fall-note ${isBlack(note.midi) ? 'black-note' : ''} ${isTarget ? 'target-note' : ''} ${hit === 'hit' ? 'hit-note' : ''} ${hit === 'miss' ? 'miss-note' : ''}`} style={{ left: `${Math.max(0, x)}%`, top: `${y}%`, width: `${Math.max(0.7, Math.min(width, 100 - x))}%` }} title={`${note.name} · ${note.track}`}><span>{note.name}</span></div>;
+                    return <div key={note.id} className={`fall-note ${isBlack(note.midi) ? 'black-note' : ''} ${isTarget ? 'target-note' : ''} ${hit === 'hit' ? 'hit-note' : ''} ${hit === 'miss' ? 'miss-note' : ''}`} style={{ left: `${x}%`, top: `${y}%`, width: `${100 / (HIGH - LOW + 1) * 1.35}%`, height: `${Math.min(height, 100)}%` }} title={`${note.name} · ${note.track}`}><span>{note.name}</span></div>;
                   })}
                   {mode === 'follow' && currentGroup.length > 0 && <div className="wait-line"><span>PLAY THIS NOTE</span></div>}
                   {!song && <div className="empty-roll"><div className="empty-roll-icon"><FileMusic size={23} /></div><strong>Your piano roll is waiting</strong><span>Upload a MIDI file to see every note mapped to the keyboard.</span><button className="text-button" onClick={() => fileInput.current?.click()}>Choose a MIDI file <ChevronRight size={14} /></button></div>}
@@ -371,7 +380,7 @@ function App() {
               </div>
             </div>
             <div className="piano-keyboard">
-              <div className="piano-range"><button onClick={() => setOctave(v => Math.max(2, v - 1))}><ChevronLeft size={14} /></button><span>OCTAVE {octave - 1} — {octave + 1}</span><button onClick={() => setOctave(v => Math.min(8, v + 1))}><ChevronRight size={14} /></button></div>
+              <div className="piano-range"><button onClick={() => setOctave(v => Math.max(2, v - 1))}><ChevronLeft size={14} /></button><span>OCTAVE {octave - 2} — {octave + 1}</span><button onClick={() => setOctave(v => Math.min(8, v + 1))}><ChevronRight size={14} /></button></div>
               <div className="keys">
                 {visibleKeys.filter(n => !isBlack(n)).map(midi => {
                   const active = pressed.has(midi);
