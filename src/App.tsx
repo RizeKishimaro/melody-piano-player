@@ -213,7 +213,7 @@ function App() {
   const [tonePreset, setTonePreset] = useState<TonePreset>('warm-grand');
   const [showTracks, setShowTracks] = useState(false);
   const [trackRoles, setTrackRoles] = useState<Record<string, TrackRole>>({});
-  const [backingVolume, setBackingVolume] = useState(48);
+  const [backingVolume, setBackingVolume] = useState(100);
   const [backingLoadStates, setBackingLoadStates] = useState<Record<string, BackingLoadState>>({});
   const [showSettings, setShowSettings] = useState(false);
   const [masterVolume, setMasterVolume] = useState(80);
@@ -606,7 +606,7 @@ function App() {
     backingVelocity.current.set(note.trackId, smoothedVelocity);
     const velocity = Math.max(0.06, Math.min(0.92, smoothedVelocity * 0.72));
     const sampled = sampledBacking.current.get(note.trackId);
-    if (sampled && backingLoadStates[track?.id ?? ''] === 'ready') {
+    if (sampled?.ready) {
       sampled.sampler.start({
         note: note.midi,
         time: audioTime,
@@ -631,7 +631,7 @@ function App() {
     const isBass = /bass/i.test(instrumentLabel) || note.midi < 48;
     const voice = isBass ? bassSynth.current : /string|pad|choir|ensemble/i.test(instrumentLabel) ? padSynth.current : bandSynth.current;
     voice?.triggerAttackRelease(pitch, Math.max(0.08, Math.min(note.duration, 2.5)), audioTime, velocity);
-  }, [song, trackRoles, backingLoadStates]);
+  }, [song, trackRoles]);
 
   const playSound = useCallback(async (midi: number, velocity = 0.8) => {
     await Tone.start();
