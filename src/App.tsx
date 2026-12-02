@@ -18,13 +18,18 @@ type HitState = 'hit' | 'miss' | 'pending';
 const LOW = 21;
 const HIGH = 108;
 const WHITE_PITCHES = new Set([0, 2, 4, 5, 7, 9, 11]);
-const KEY_CODES = [
-  'KeyA','KeyW','KeyS','KeyE','KeyD','KeyF','KeyT','KeyG','KeyY','KeyH','KeyU','KeyJ',
-  'KeyK','KeyO','KeyL','KeyP','Semicolon','Quote','KeyZ','KeyX','KeyC','KeyV',
-  'KeyB','KeyN','KeyM','Comma','Period','Slash','Digit1','Digit2','Digit3','Digit4',
-  'Digit5','Digit6','Digit7','Digit8','Digit9','Digit0','Minus','Equal',
-  'BracketLeft','BracketRight','Backslash','Backquote',
+const WHITE_CORE_CODES = [
+  ['KeyZ','KeyX','KeyC','KeyV','KeyB','KeyN','KeyM'],
+  ['KeyQ','KeyW','KeyE','KeyR','KeyT','KeyY','KeyU'],
+  ['KeyI','KeyO','KeyP','BracketLeft','BracketRight','Semicolon','Quote'],
 ] as const;
+const BLACK_CORE_CODES = [
+  ['KeyS','KeyD','KeyG','KeyH','KeyJ'],
+  ['Digit2','Digit3','Digit5','Digit6','Digit7'],
+  ['Digit9','Digit0','Equal'],
+] as const;
+type KeyLayer = 'base' | 'shift' | 'ctrl' | 'alt' | 'ctrl-alt';
+type KeyBinding = { code: string; layer: KeyLayer };
 
 const toneNoteName = (midi: number) => {
   const names = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
@@ -43,13 +48,35 @@ const keyLabel = (code: string) => {
   const map: Record<string, string> = { Semicolon: ';', Quote: "'", Comma: ',', Period: '.', Slash: '/', Minus: '-', Equal: '=', BracketLeft: '[', BracketRight: ']', Backslash: '\\', Backquote: '`' };
   return map[code] ?? code.replace('Key', '').replace('Digit', '');
 };
-const keyboardMap = new Map<number, { code: string; shifted: boolean }>();
-KEY_CODES.forEach((code, index) => {
-  keyboardMap.set(LOW + index, { code, shifted: false });
-  keyboardMap.set(LOW + KEY_CODES.length + index, { code, shifted: true });
-});
+// Build the key map by piano geometry: seven white keys and five black keys per octave.
+const keyboardMap = new Map<number, KeyBinding>();
 const mappedMidi = new Map<string, number>();
-keyboardMap.forEach((value, midi) => mappedMidi.set(`${value.shifted ? 'Shift+' : ''}${value.code}`, midi));
+const addOctave = (rootMidi: number, whiteCodes: readonly string[], blackCodes: readonly string[], layer: KeyLayer) => {
+  const whiteOffsets = [0, 2, 4, 5, 7, 9, 11];
+  const blackOffsets = [1, 3, 6, 8, 10];
+  whiteCodes.forEach((code, index) => {
+    const midi = rootMidi + whiteOffsets[index];
+    keyboardMap.set(midi, { code, layer });
+    mappedMidi.set(`${layer}:${code}`, midi);
+  });
+  blackCodes.forEach((code, index) => {
+    const midi = rootMidi + blackOffsets[index];
+    keyboardMap.set(midi, { code, layer });
+    mappedMidi.set(`${layer}:${code}`, midi);
+  });
+};
+addOctave(48, WHITE_CORE_CODES[0], BLACK_CORE_CODES[0], 'base'); // C3–B3: left hand
+addOctave(60, WHITE_CORE_CODES[1], BLACK_CORE_CODES[1], 'base'); // C4–B4: middle C
+addOctave(72, WHITE_CORE_CODES[2], BLACK_CORE_CODES[2], 'base'); // C5–B5: upper melody
+addOctave(72, WHITE_CORE_CODES[0], BLACK_CORE_CODES[0], 'shift');
+addOctave(84, WHITE_CORE_CODES[1], BLACK_CORE_CODES[1], 'shift');
+addOctave(96, WHITE_CORE_CODES[2], BLACK_CORE_CODES[2], 'shift');
+// Ctrl and Alt provide two overlapping deep-bass banks; Ctrl+Alt reaches the top of that range.
+const bassWhite = ['KeyZ','KeyX','KeyC','KeyV','KeyB','KeyN','KeyM'] as const;
+const bassBlack = ['KeyS','KeyD','KeyG','KeyH','KeyJ'] as const;
+addOctave(21, bassWhite, bassBlack, 'ctrl'); // A0–G#1
+addOctave(33, bassWhite, bassBlack, 'alt'); // A1–G#2
+addOctave(45, bassWhite, bassBlack, 'ctrl-alt'); // A2–G#3
 
 function lowerBound(notes: NoteEvent[], time: number): number {
   let low = 0;
@@ -439,11 +466,12 @@ function App() {
 
   useEffect(() => {
     const down = (event: KeyboardEvent) => {
-      if (event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
+      if (event.repeat || event.metaKey) return;
       if (event.target instanceof HTMLElement && ['INPUT', 'TEXTAREA', 'SELECT'].includes(event.target.tagName)) return;
-      if (event.code === 'Space') { event.preventDefault(); togglePlayback(); return; }
+      if (event.code === 'Space' && !event.ctrlKey && !event.altKey && !event.shiftKey) { event.preventDefault(); togglePlayback(); return; }
       if (event.code === 'Escape') { stopClock(); return; }
-      const midi = mappedMidi.get(`${event.shiftKey ? 'Shift+' : ''}${event.code}`);
+      const layer: KeyLayer = event.ctrlKey && event.altKey ? 'ctrl-alt' : event.ctrlKey ? 'ctrl' : event.altKey ? 'alt' : event.shiftKey ? 'shift' : 'base';
+      const midi = mappedMidi.get(`${layer}:${event.code}`);
       if (midi !== undefined) { event.preventDefault(); pressedCodesRef.current.set(event.code, midi); void pressNote(midi); }
     };
     const up = (event: KeyboardEvent) => {
@@ -489,11 +517,13 @@ function App() {
     if (next === 'follow') { setGuideIndex(0); guideIndexRef.current = 0; seek(0); }
   };
 
-  const keyMapRows = useMemo(() => {
-    return Array.from({ length: 2 }, (_, layer) =>
-      KEY_CODES.map((code, index) => ({ code, midi: LOW + layer * KEY_CODES.length + index, shifted: layer === 1 })),
-    );
-  }, []);
+  const keyMapRows = useMemo(() => [
+    { label: 'LEFT HAND · C3–B3', layer: 'base' as KeyLayer, white: WHITE_CORE_CODES[0], black: BLACK_CORE_CODES[0], root: 48 },
+    { label: 'MIDDLE C · C4–B4', layer: 'base' as KeyLayer, white: WHITE_CORE_CODES[1], black: BLACK_CORE_CODES[1], root: 60 },
+    { label: 'MELODY · C5–B5', layer: 'base' as KeyLayer, white: WHITE_CORE_CODES[2], black: BLACK_CORE_CODES[2], root: 72 },
+    { label: 'SHIFT · C5–B7', layer: 'shift' as KeyLayer, white: WHITE_CORE_CODES[0], black: BLACK_CORE_CODES[0], root: 72 },
+    { label: 'CTRL / ALT · DEEP BASS', layer: 'ctrl' as KeyLayer, white: WHITE_CORE_CODES[0], black: BLACK_CORE_CODES[0], root: 21 },
+  ], []);
 
   const progress = song ? Math.min(100, (position / Math.max(song.duration, 1)) * 100) : 0;
   const activeGroupIds = new Set(currentGroup.map(note => note.id));
@@ -584,18 +614,18 @@ function App() {
               </div>
             </div>
             <div className="piano-keyboard">
-              <div className="piano-range"><span>FULL 88-KEY PIANO · A0 — C8</span></div>
+              <div className="piano-range"><span>FULL 88-KEY PIANO · A0 — C8</span><span className="core-range-rail"><i /> CORE RANGE · C3–B5 <b>·</b> MIDDLE C = C4</span></div>
               <div className="keys">
                 {visibleKeys.filter(n => !isBlack(n)).map(midi => {
                   const active = pressed.has(midi) || tutorialMidi.has(midi);
                   const map = keyboardMap.get(midi);
-                  return <button key={midi} title={`${noteName(midi)} · ${map ? `${map.shifted ? 'Shift + ' : ''}${keyLabel(map.code)}` : 'No laptop mapping'}`} className={`piano-key white-key ${active ? 'key-pressed' : ''} ${activeMidi.has(midi) ? 'key-target' : ''}`} style={{ width: `${100 / keyCount}%` }} onPointerDown={e => { e.preventDefault(); void pressNote(midi); }} onPointerUp={() => releaseNote(midi)} onPointerLeave={() => releaseNote(midi)}><span className="key-note">{noteName(midi)}</span><span className="key-letter">{map ? `${map.shifted ? '⇧' : ''}${keyLabel(map.code)}` : ''}</span></button>;
+                  return <button key={midi} title={`${noteName(midi)} · ${map ? `${map.shifted ? 'Shift + ' : ''}${keyLabel(map.code)}` : 'No laptop mapping'}`} className={`piano-key white-key ${midi >= 48 && midi <= 83 ? 'core-key' : 'outer-key'} ${midi === 60 ? 'middle-c-key' : ''} ${active ? 'key-pressed' : ''} ${activeMidi.has(midi) ? 'key-target' : ''}`} style={{ width: `${100 / keyCount}%` }} onPointerDown={e => { e.preventDefault(); void pressNote(midi); }} onPointerUp={() => releaseNote(midi)} onPointerLeave={() => releaseNote(midi)}><span className="key-note">{noteName(midi)}</span><span className="key-letter">{map ? `${map.shifted ? '⇧' : ''}${keyLabel(map.code)}` : ''}</span></button>;
                 })}
                 {visibleKeys.filter(n => isBlack(n)).map(midi => {
                   const prevWhite = visibleKeys.filter(n => !isBlack(n) && n < midi).length;
                   const active = pressed.has(midi) || tutorialMidi.has(midi);
                   const map = keyboardMap.get(midi);
-                  return <button key={midi} title={`${noteName(midi)} · ${map ? `${map.shifted ? 'Shift + ' : ''}${keyLabel(map.code)}` : 'No laptop mapping'}`} className={`piano-key black-key ${active ? 'key-pressed' : ''} ${activeMidi.has(midi) ? 'key-target' : ''}`} style={{ left: `${(prevWhite / keyCount) * 100 - 0.62}%` }} onPointerDown={e => { e.preventDefault(); void pressNote(midi); }} onPointerUp={() => releaseNote(midi)} onPointerLeave={() => releaseNote(midi)}><span className="key-letter">{map ? `${map.shifted ? '⇧' : ''}${keyLabel(map.code)}` : ''}</span></button>;
+                  return <button key={midi} title={`${noteName(midi)} · ${map ? `${map.shifted ? 'Shift + ' : ''}${keyLabel(map.code)}` : 'No laptop mapping'}`} className={`piano-key black-key ${midi >= 48 && midi <= 83 ? 'core-key' : 'outer-key'} ${midi === 61 ? 'middle-c-sharp' : ''} ${active ? 'key-pressed' : ''} ${activeMidi.has(midi) ? 'key-target' : ''}`} style={{ left: `${(prevWhite / keyCount) * 100 - 0.62}%` }} onPointerDown={e => { e.preventDefault(); void pressNote(midi); }} onPointerUp={() => releaseNote(midi)} onPointerLeave={() => releaseNote(midi)}><span className="key-letter">{map ? `${map.shifted ? '⇧' : ''}${keyLabel(map.code)}` : ''}</span></button>;
                 })}
               </div>
             </div>
@@ -613,7 +643,7 @@ function App() {
           </div>
 
           {showTracks && <div className="track-popover"><div><strong>MIDI tracks</strong><button onClick={() => setShowTracks(false)}><X size={15} /></button></div>{song?.tracks.length ? song.tracks.map((track, i) => <span key={i}><i />{track}</span>) : <p>No track data available</p>}</div>}
-          {showMap && <section className="keymap-panel"><div className="keymap-header"><div><div className="eyebrow">FULL RANGE INPUT</div><h3>Laptop keyboard map</h3><p>44 physical keys × 2 layers = 88 piano notes. Hold Shift for the upper layer.</p></div><button className="icon-button" onClick={() => setShowMap(false)}><X size={17} /></button></div>{keyMapRows.map((row, layer) => <div className="keymap-row" key={layer}><span className="layer-label">{layer === 0 ? 'BASE' : 'SHIFT'}</span><div className="keymap-keys">{row.map(item => <div className="keymap-key" key={item.code}><kbd>{item.shifted ? '⇧ ' : ''}{keyLabel(item.code)}</kbd><span>{noteName(item.midi)}</span></div>)}</div></div>)}</section>}
+          {showMap && <section className="keymap-panel"><div className="keymap-header"><div><div className="eyebrow">FULL RANGE INPUT</div><h3>Laptop keyboard map</h3><p>44 physical keys × 2 layers = 88 piano notes. Hold Shift for the upper layer.</p></div><button className="icon-button" onClick={() => setShowMap(false)}><X size={17} /></button></div>{keyMapRows.map((row, index) => <div className="keymap-row" key={index}><span className="layer-label">{row.label}</span><div className="keymap-keys">{[...row.white.map((code, i) => ({ code, midi: row.root + [0,2,4,5,7,9,11][i] })), ...row.black.map((code, i) => ({ code, midi: row.root + [1,3,6,8,10][i] }))].sort((a,b) => a.midi-b.midi).map(item => <div className="keymap-key" key={item.code}><kbd>{row.layer === 'shift' ? '⇧ ' : row.layer === 'ctrl' ? 'Ctrl ' : ''}{keyLabel(item.code)}</kbd><span>{noteName(item.midi)}</span></div>)}</div></div>)}<p className="keymap-hint">Alt selects A1–G#2 · Ctrl selects A0–G#1 · Ctrl+Alt selects A2–G#3. Use Shift with the matching row shape for upper octaves.</p></section>}
           <footer><span>MELODY PIANO STUDIO <i>·</i> LOCAL MIDI ENGINE</span><span><CircleHelp size={13} /> Press <kbd>SPACE</kbd> to play / pause</span></footer>
         </section>
       </div>
