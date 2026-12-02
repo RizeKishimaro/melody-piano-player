@@ -21,3 +21,9 @@
 .white-key.key-pressed .key-letter,.white-key.key-target .key-letter{color:#241a48;background:#bbaaff}
 .black-key.key-pressed .key-letter,.black-key.key-target .key-letter{color:#fff;background:rgba(255,255,255,.28)}
 @media(max-width:760px){.keys{min-width:900px;height:88px}.piano-keyboard{overflow-x:auto}.piano-range{position:sticky;left:0}}
+
+
+/* Keep the piano roll and keyboard on the same 88-key coordinate plane. */
+.roll-wrap{overflow-x:auto;overflow-y:hidden}
+.roll-grid{min-width:900px}
+.roll-canvas{min-width:900px}
