@@ -17,9 +17,40 @@ type TrackRole = 'piano' | 'band' | 'mute';
 type MidiTrackInfo = { id: string; name: string; instrumentName: string; programNumber: number; family: string; percussion: boolean; channel: number; noteCount: number; defaultRole: TrackRole };
 type Song = { name: string; duration: number; bpm: number; notes: NoteEvent[]; backingNotes: NoteEvent[]; allNotes: NoteEvent[]; tracks: MidiTrackInfo[]; pedalEvents: PedalEvent[] };
 type HitState = 'hit' | 'miss' | 'pending';
+type BackingLoadState = 'loading' | 'ready' | 'fallback';
+type SampledVoice = {
+  ready: Promise<void>;
+  start: (options: { note: number | string; time?: number; duration?: number; velocity?: number }) => unknown;
+  stop: (note?: number) => void;
+};
+type BackingTrackAudio = { sampler: SampledVoice; panner: Tone.Panner };
 
 const LOW = 21;
 const HIGH = 108;
+// General MIDI program names (zero-based program numbers) as used by smplr Soundfont.
+const GM_INSTRUMENTS = [
+  'acoustic_grand_piano','bright_acoustic_piano','electric_grand_piano','honkytonk_piano',
+  'electric_piano_1','electric_piano_2','harpsichord','clavinet','celesta','glockenspiel',
+  'music_box','vibraphone','marimba','xylophone','tubular_bells','dulcimer','drawbar_organ',
+  'percussive_organ','rock_organ','church_organ','reed_organ','accordion','harmonica','tango_accordion',
+  'acoustic_guitar_nylon','acoustic_guitar_steel','electric_guitar_jazz','electric_guitar_clean',
+  'electric_guitar_muted','overdriven_guitar','distortion_guitar','guitar_harmonics','acoustic_bass',
+  'electric_bass_finger','electric_bass_pick','fretless_bass','slap_bass_1','slap_bass_2',
+  'synth_bass_1','synth_bass_2','violin','viola','cello','contrabass','tremolo_strings',
+  'pizzicato_strings','orchestral_harp','timpani','string_ensemble_1','string_ensemble_2',
+  'synth_strings_1','synth_strings_2','choir_aahs','voice_oohs','synth_voice','orchestra_hit',
+  'trumpet','trombone','tuba','muted_trumpet','french_horn','brass_section','synth_brass_1',
+  'synth_brass_2','soprano_sax','alto_sax','tenor_sax','baritone_sax','oboe','english_horn',
+  'bassoon','clarinet','piccolo','flute','recorder','pan_flute','blown_bottle','shakuhachi',
+  'whistle','ocarina','lead_1_square','lead_2_sawtooth','lead_3_calliope','lead_4_chiff',
+  'lead_5_charang','lead_6_voice','lead_7_fifths','lead_8_bass_lead','pad_1_new_age',
+  'pad_2_warm','pad_3_polysynth','pad_4_choir','pad_5_bowed','pad_6_metallic','pad_7_halo',
+  'pad_8_sweep','fx_1_rain','fx_2_soundtrack','fx_3_crystal','fx_4_atmosphere','fx_5_brightness',
+  'fx_6_goblins','fx_7_echoes','fx_8_scifi','sitar','banjo','shamisen','koto','kalimba',
+  'bag_pipe','fiddle','shanai','tinkle_bell','agogo','steel_drums','woodblock','taiko_drum',
+  'melodic_tom','synth_drum','reverse_cymbal','guitar_fret_noise','breath_noise','seashore',
+  'bird_tweet','telephone_ring','helicopter','applause','gunshot',
+] as const;
 const WHITE_PITCHES = new Set([0, 2, 4, 5, 7, 9, 11]);
 const WHITE_CORE_CODES = [
   ['KeyZ','KeyX','KeyC','KeyV','KeyB','KeyN','KeyM'],
@@ -183,6 +214,7 @@ function App() {
   const [showTracks, setShowTracks] = useState(false);
   const [trackRoles, setTrackRoles] = useState<Record<string, TrackRole>>({});
   const [backingVolume, setBackingVolume] = useState(48);
+  const [backingLoadStates, setBackingLoadStates] = useState<Record<string, BackingLoadState>>({});
   const [showSettings, setShowSettings] = useState(false);
   const [masterVolume, setMasterVolume] = useState(80);
   const [reverbAmount, setReverbAmount] = useState(32);
@@ -197,6 +229,10 @@ function App() {
   const bassSynth = useRef<Tone.PolySynth | null>(null);
   const padSynth = useRef<Tone.PolySynth | null>(null);
   const bandGain = useRef<Tone.Gain | null>(null);
+  const bandRoomSend = useRef<Tone.Gain | null>(null);
+  const bandRoom = useRef<Tone.Reverb | null>(null);
+  const sampledBacking = useRef<Map<string, BackingTrackAudio>>(new Map());
+  const backingVelocity = useRef<Map<string, number>>(new Map());
   const drumKick = useRef<Tone.MembraneSynth | null>(null);
   const drumNoise = useRef<Tone.NoiseSynth | null>(null);
   const piano = useRef<Piano | null>(null);
@@ -288,7 +324,14 @@ function App() {
     electroRoomReturn.current = electroRoomBus;
     echoDelay.current = delay;
     delayReturn.current = delayBus;
-    const accompanimentGain = new Tone.Gain(0.48).toDestination();
+    // Dedicated backing bus sits about 6 dB below the piano's dry path by default.
+    const accompanimentGain = new Tone.Gain(0.5).toDestination();
+    const roomSend = new Tone.Gain(0.16);
+    const backingRoom = new Tone.Reverb({ decay: 1.8, preDelay: 0.025, wet: 1 });
+    roomSend.connect(backingRoom);
+    backingRoom.connect(accompanimentGain);
+    bandRoomSend.current = roomSend;
+    bandRoom.current = backingRoom;
     const accompaniment = new Tone.PolySynth(Tone.Synth, { oscillator: { type: 'triangle' }, envelope: { attack: 0.035, decay: 0.25, sustain: 0.48, release: 0.8 }, volume: -11 });
     accompaniment.connect(accompanimentGain);
     const bassVoice = new Tone.PolySynth(Tone.Synth, { oscillator: { type: 'sine' }, envelope: { attack: 0.012, decay: 0.18, sustain: 0.5, release: 0.22 }, volume: -8 }).connect(accompanimentGain);
@@ -327,6 +370,13 @@ function App() {
       bassVoice.dispose();
       padVoice.dispose();
       accompanimentGain.dispose();
+      roomSend.dispose();
+      backingRoom.dispose();
+      sampledBacking.current.forEach(({ sampler, panner }) => { sampler.stop(); panner.dispose(); });
+      sampledBacking.current.clear();
+      backingVelocity.current.clear();
+      bandRoomSend.current = null;
+      bandRoom.current = null;
       kick.dispose();
       noise.dispose();
       bandSynth.current = null;
@@ -363,7 +413,70 @@ function App() {
   }, [soundfontUrl]);
 
   useEffect(() => { Tone.Destination.volume.value = muted || masterVolume === 0 ? -Infinity : 20 * Math.log10(masterVolume / 100); }, [muted, masterVolume]);
-  useEffect(() => { bandGain.current?.gain.rampTo(backingVolume / 100, 0.08); }, [backingVolume]);
+  useEffect(() => { bandGain.current?.gain.rampTo(0.5 * backingVolume / 100, 0.08); }, [backingVolume]);
+
+  // Load only the Soundfont programs present on active backing tracks. smplr uses the
+  // same raw Web Audio context as Tone.Transport, so scheduled audioTime values stay aligned.
+  useEffect(() => {
+    if (!song) return;
+    let cancelled = false;
+    const tracks = song.tracks.filter(track => (trackRoles[track.id] ?? track.defaultRole) === 'band');
+    const wanted = new Set(tracks.map(track => track.id));
+    sampledBacking.current.forEach(({ sampler, panner }, id) => {
+      if (!wanted.has(id)) { sampler.stop(); panner.dispose(); sampledBacking.current.delete(id); }
+    });
+    setBackingLoadStates(current => {
+      const next = { ...current };
+      song.tracks.forEach(track => {
+        if ((trackRoles[track.id] ?? track.defaultRole) !== 'band') delete next[track.id];
+        else if (!sampledBacking.current.has(track.id)) next[track.id] = 'loading';
+      });
+      return next;
+    });
+    if (!tracks.length) return;
+    void (async () => {
+      try {
+        const { Soundfont } = await import('smplr');
+        const context = Tone.getContext().rawContext as unknown as AudioContext;
+        await context.resume();
+        await Promise.all(tracks.map(async (track, index) => {
+          if (cancelled || sampledBacking.current.has(track.id)) return;
+          const program = Math.max(0, Math.min(127, track.programNumber));
+          const instrument = track.percussion ? 'standard' : GM_INSTRUMENTS[program] ?? 'acoustic_grand_piano';
+          const label = `${track.family} ${track.instrumentName}`.toLowerCase();
+          const pan = track.percussion || /bass/i.test(label) ? 0
+            : /string|choir|ensemble|pad/i.test(label) ? (index % 2 ? 0.58 : -0.58)
+            : /guitar|brass|sax/i.test(label) ? (index % 2 ? 0.28 : -0.28)
+            : (index % 2 ? 0.14 : -0.14);
+          const panner = new Tone.Panner(pan);
+          panner.connect(bandGain.current!);
+          panner.connect(bandRoomSend.current!);
+          try {
+            const sampler = Soundfont(context, {
+              instrument,
+              kit: 'FluidR3_GM',
+              destination: panner.input,
+              volume: 112,
+            }) as unknown as SampledVoice;
+            sampledBacking.current.set(track.id, { sampler, panner });
+            await sampler.ready;
+            if (cancelled) { sampler.stop(); panner.dispose(); sampledBacking.current.delete(track.id); return; }
+            setBackingLoadStates(current => ({ ...current, [track.id]: 'ready' }));
+          } catch {
+            panner.dispose();
+            if (!cancelled) setBackingLoadStates(current => ({ ...current, [track.id]: 'fallback' }));
+          }
+        }));
+      } catch {
+        if (!cancelled) setBackingLoadStates(current => {
+          const next = { ...current };
+          tracks.forEach(track => { next[track.id] = 'fallback'; });
+          return next;
+        });
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [song, trackRoles]);
 
   useEffect(() => {
     const amount = echoEnabled ? reverbAmount / 100 : 0;
@@ -404,6 +517,7 @@ function App() {
 
   const stopClock = useCallback(() => {
     cancelAnimationFrame(rafRef.current);
+    sampledBacking.current.forEach(({ sampler }) => sampler.stop());
     // The Web Audio clock continues when the browser throttles background-tab animation frames.
     Tone.Transport.stop();
     Tone.Transport.cancel(0);
@@ -468,7 +582,20 @@ function App() {
     const track = song?.tracks.find(item => item.id === (note as NoteEvent & { trackId?: string }).trackId);
     const role = track ? (trackRoles[track.id] ?? track.defaultRole) : 'band';
     if (role !== 'band') return;
-    const velocity = Math.max(0.08, Math.min(0.9, note.velocity * 0.58));
+    const previousVelocity = backingVelocity.current.get(note.trackId) ?? note.velocity;
+    const smoothedVelocity = previousVelocity * 0.62 + note.velocity * 0.38;
+    backingVelocity.current.set(note.trackId, smoothedVelocity);
+    const velocity = Math.max(0.06, Math.min(0.92, smoothedVelocity * 0.72));
+    const sampled = sampledBacking.current.get(note.trackId);
+    if (sampled && backingLoadStates[track?.id ?? ''] === 'ready') {
+      sampled.sampler.start({
+        note: note.midi,
+        time: audioTime,
+        duration: Math.max(0.06, Math.min(note.duration, 8)),
+        velocity: Math.round(velocity * 127),
+      });
+      return;
+    }
     if (track?.percussion) {
       // General MIDI percussion note numbers: 35–36 kick, 37–40 snare/side-stick,
       // 42/44/46 closed/pedal/open hi-hat. Use short noise bursts for cymbals.
@@ -485,7 +612,7 @@ function App() {
     const isBass = /bass/i.test(instrumentLabel) || note.midi < 48;
     const voice = isBass ? bassSynth.current : /string|pad|choir|ensemble/i.test(instrumentLabel) ? padSynth.current : bandSynth.current;
     voice?.triggerAttackRelease(pitch, Math.max(0.08, Math.min(note.duration, 2.5)), audioTime, velocity);
-  }, [song, trackRoles]);
+  }, [song, trackRoles, backingLoadStates]);
 
   const playSound = useCallback(async (midi: number, velocity = 0.8) => {
     await Tone.start();
@@ -500,6 +627,7 @@ function App() {
   const playFollowBridge = useCallback((from: number, to: number) => {
     if (to <= from) return;
     cancelAnimationFrame(rafRef.current);
+    sampledBacking.current.forEach(({ sampler }) => sampler.stop());
     void Tone.start().then(() => {
       Tone.Transport.stop();
       Tone.Transport.cancel(0);
@@ -591,6 +719,7 @@ function App() {
       // Browsers throttle RAF heavily in background tabs, but Web Audio scheduling keeps running.
       Tone.Transport.stop();
       Tone.Transport.cancel(0);
+      sampledBacking.current.forEach(({ sampler }) => sampler.stop());
       Tone.Transport.bpm.value = 120 * speed;
       Tone.Transport.seconds = positionRef.current;
       if (mode === 'score' || mode === 'tutorial') {
@@ -863,7 +992,7 @@ function App() {
           {showTracks && <section className="track-popover track-mixer"><div><strong>Track / Instrument Mixer</strong><button onClick={() => setShowTracks(false)} aria-label="Close mixer"><X size={15} /></button></div>
             <label className="band-volume"><span>BACKING BAND VOLUME</span><input aria-label="Backing band volume" type="range" min="0" max="100" value={backingVolume} onChange={e => setBackingVolume(Number(e.target.value))} /><b>{backingVolume}%</b></label>
             {song?.tracks.length ? song.tracks.map(track => <div className="mixer-track" key={track.id}>
-              <div className="mixer-track-name"><i className={track.percussion ? 'drum-dot' : ''} /><span><strong>{track.name}</strong><small>{track.instrumentName} · {track.percussion ? 'Drums' : track.family} · Ch {track.channel + 1}{track.programNumber >= 0 && !track.percussion ? ` · GM ${track.programNumber + 1}` : ''} · {track.noteCount} notes</small></span></div>
+              <div className="mixer-track-name"><i className={track.percussion ? 'drum-dot' : ''} /><span><strong>{track.name}</strong><small>{track.instrumentName} · {track.percussion ? 'Drums' : track.family} · Ch {track.channel + 1}{track.programNumber >= 0 && !track.percussion ? ` · GM ${track.programNumber + 1}` : ''} · {track.noteCount} notes</small><em className={`sample-state sample-${backingLoadStates[track.id] ?? 'idle'}`}>{backingLoadStates[track.id] === 'loading' ? 'Loading samples…' : backingLoadStates[track.id] === 'ready' ? 'Sampled · ready' : backingLoadStates[track.id] === 'fallback' ? 'Synth fallback' : ''}</em></span></div>
               <select aria-label={`Role for ${track.name}`} value={trackRoles[track.id] ?? track.defaultRole} onChange={e => { const role = e.target.value as TrackRole; resetSession(); setTrackRoles(current => ({ ...current, [track.id]: role })); setSong(current => current ? { ...current, notes: current.allNotes.filter(note => { const selected = trackRoles[note.trackId] ?? current.tracks.find(item => item.id === note.trackId)?.defaultRole ?? 'band'; return note.trackId === track.id ? role === 'piano' : selected === 'piano'; }), backingNotes: current.allNotes.filter(note => { const selected = trackRoles[note.trackId] ?? current.tracks.find(item => item.id === note.trackId)?.defaultRole ?? 'band'; return note.trackId === track.id ? role === 'band' : selected === 'band'; }) } : current); }}>
                 <option value="piano">You Play (Piano)</option><option value="band">Band Auto-Play</option><option value="mute">Mute</option>
               </select>
