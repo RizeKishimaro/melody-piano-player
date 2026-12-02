@@ -23,7 +23,7 @@ type SampledVoice = {
   start: (options: { note: number | string; time?: number; duration?: number; velocity?: number }) => unknown;
   stop: (note?: number) => void;
 };
-type BackingTrackAudio = { sampler: SampledVoice; panner: Tone.Panner };
+type BackingTrackAudio = { sampler: SampledVoice; panner: Tone.Panner; instrumentKey: string; ready: boolean };
 
 const LOW = 21;
 const HIGH = 108;
@@ -422,6 +422,14 @@ function App() {
     let cancelled = false;
     const tracks = song.tracks.filter(track => (trackRoles[track.id] ?? track.defaultRole) === 'band');
     const wanted = new Set(tracks.map(track => track.id));
+    tracks.forEach(track => {
+      const program = Math.max(0, Math.min(127, track.programNumber));
+      const key = track.percussion ? 'standard' : GM_INSTRUMENTS[program] ?? 'acoustic_grand_piano';
+      const existing = sampledBacking.current.get(track.id);
+      if (existing && existing.instrumentKey !== key) {
+        existing.sampler.stop(); existing.panner.dispose(); sampledBacking.current.delete(track.id);
+      }
+    });
     sampledBacking.current.forEach(({ sampler, panner }, id) => {
       if (!wanted.has(id)) { sampler.stop(); panner.dispose(); sampledBacking.current.delete(id); }
     });
@@ -458,12 +466,15 @@ function App() {
               destination: panner.input,
               volume: 112,
             }) as unknown as SampledVoice;
-            sampledBacking.current.set(track.id, { sampler, panner });
+            sampledBacking.current.set(track.id, { sampler, panner, instrumentKey: instrument, ready: false });
             await sampler.ready;
             if (cancelled) { sampler.stop(); panner.dispose(); sampledBacking.current.delete(track.id); return; }
+            const loaded = sampledBacking.current.get(track.id);
+            if (loaded) loaded.ready = true;
             setBackingLoadStates(current => ({ ...current, [track.id]: 'ready' }));
           } catch {
             panner.dispose();
+            sampledBacking.current.delete(track.id);
             if (!cancelled) setBackingLoadStates(current => ({ ...current, [track.id]: 'fallback' }));
           }
         }));
@@ -475,8 +486,16 @@ function App() {
         });
       }
     })();
-    return () => { cancelled = true; };
-  }, [song, trackRoles]);
+    return () => {
+      cancelled = true;
+      tracks.forEach(track => {
+        const pending = sampledBacking.current.get(track.id);
+        if (pending && !pending.ready) {
+          pending.sampler.stop(); pending.panner.dispose(); sampledBacking.current.delete(track.id);
+        }
+      });
+    };
+  }, [song?.tracks, trackRoles]);
 
   useEffect(() => {
     const amount = echoEnabled ? reverbAmount / 100 : 0;
