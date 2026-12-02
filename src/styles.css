@@ -27,3 +27,14 @@
 .roll-wrap{overflow-x:auto;overflow-y:hidden}
 .roll-grid{min-width:900px}
 .roll-canvas{min-width:900px}
+
+
+/* Adjustable room sustain and soft repeat echo controls. */
+.panel-controls{gap:8px}
+.echo-toggle{height:27px;padding:0 8px;border:1px solid #343b4b;border-radius:6px;background:#171b25;color:#8d96a8;display:flex;align-items:center;gap:5px;font:700 8px 'DM Mono',monospace;letter-spacing:.8px}
+.echo-toggle.echo-on{color:#d9ceff;border-color:#7865bd;background:#30284a;box-shadow:0 0 12px #9b83ff20}
+.echo-level{display:flex;align-items:center;gap:5px;color:#b8aedb;font:8px 'DM Mono',monospace}
+.echo-level input{width:58px;height:3px;accent-color:#a28aff;cursor:pointer}
+.echo-level span{min-width:24px}
+@media(max-width:760px){.panel-controls{gap:5px}.echo-toggle{height:25px;padding:0 6px;font-size:7px}.echo-level input{width:38px}.echo-level span{font-size:7px}.panel-controls .audio-status{display:none}}
+@media(max-width:420px){.echo-level input{width:30px}.echo-toggle{gap:3px}}
