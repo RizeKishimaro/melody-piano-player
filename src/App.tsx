@@ -186,6 +186,8 @@ function App() {
   const fileInput = useRef<HTMLInputElement>(null);
   const synth = useRef<Tone.PolySynth | null>(null);
   const bandSynth = useRef<Tone.PolySynth | null>(null);
+  const bassSynth = useRef<Tone.PolySynth | null>(null);
+  const padSynth = useRef<Tone.PolySynth | null>(null);
   const bandGain = useRef<Tone.Gain | null>(null);
   const drumKick = useRef<Tone.MembraneSynth | null>(null);
   const drumNoise = useRef<Tone.NoiseSynth | null>(null);
@@ -281,6 +283,10 @@ function App() {
     const accompanimentGain = new Tone.Gain(0.48).toDestination();
     const accompaniment = new Tone.PolySynth(Tone.Synth, { oscillator: { type: 'triangle' }, envelope: { attack: 0.035, decay: 0.25, sustain: 0.48, release: 0.8 }, volume: -11 });
     accompaniment.connect(accompanimentGain);
+    const bassVoice = new Tone.PolySynth(Tone.Synth, { oscillator: { type: 'sine' }, envelope: { attack: 0.012, decay: 0.18, sustain: 0.5, release: 0.22 }, volume: -8 }).connect(accompanimentGain);
+    const padVoice = new Tone.PolySynth(Tone.Synth, { oscillator: { type: 'sine' }, envelope: { attack: 0.22, decay: 0.35, sustain: 0.52, release: 1.1 }, volume: -15 }).connect(accompanimentGain);
+    bassSynth.current = bassVoice;
+    padSynth.current = padVoice;
     const kick = new Tone.MembraneSynth({ pitchDecay: 0.025, octaves: 5, oscillator: { type: 'sine' }, envelope: { attack: 0.001, decay: 0.32, sustain: 0.01, release: 0.25 } }).connect(accompanimentGain);
     const noise = new Tone.NoiseSynth({ noise: { type: 'white' }, envelope: { attack: 0.001, decay: 0.09, sustain: 0 } }).connect(accompanimentGain);
     bandSynth.current = accompaniment;
@@ -310,10 +316,14 @@ function App() {
       instrument.dispose();
       fallback.dispose();
       accompaniment.dispose();
+      bassVoice.dispose();
+      padVoice.dispose();
       accompanimentGain.dispose();
       kick.dispose();
       noise.dispose();
       bandSynth.current = null;
+      bassSynth.current = null;
+      padSynth.current = null;
       bandGain.current = null;
       drumKick.current = null;
       drumNoise.current = null;
@@ -457,8 +467,10 @@ function App() {
       return;
     }
     const pitch = Tone.Frequency(note.midi, 'midi');
-    bandSynth.current?.set({ oscillator: { type: /string|synth pad|choir/i.test(track?.family || '') ? 'sine' : 'triangle' } });
-    bandSynth.current?.triggerAttackRelease(pitch, Math.max(0.08, Math.min(note.duration, 2.5)), audioTime, velocity);
+    const instrumentLabel = `${track?.family || ''} ${track?.instrumentName || ''}`;
+    const isBass = /bass/i.test(instrumentLabel) || note.midi < 48;
+    const voice = isBass ? bassSynth.current : /string|pad|choir|ensemble/i.test(instrumentLabel) ? padSynth.current : bandSynth.current;
+    voice?.triggerAttackRelease(pitch, Math.max(0.08, Math.min(note.duration, 2.5)), audioTime, velocity);
   }, [song, trackRoles]);
 
   const playSound = useCallback(async (midi: number, velocity = 0.8) => {
