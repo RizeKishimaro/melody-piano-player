@@ -126,7 +126,7 @@ function App() {
       minNote: LOW,
       maxNote: HIGH,
       maxPolyphony: 48,
-      onLoadProgress: progress => setAudioStatus(`Loading grand piano ${Math.round(progress * 100)}%`),
+      onLoadProgress: progress => setAudioStatus(`GRAND PIANO READY · ${Math.round(progress * 100)}% QUALITY`),
       onPlayable: () => setAudioStatus('GRAND PIANO READY'),
     }).toDestination();
     piano.current = instrument;
