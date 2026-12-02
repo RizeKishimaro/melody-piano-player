@@ -95,6 +95,8 @@ function App() {
   const [pressed, setPressed] = useState<Set<number>>(new Set());
   const [showMap, setShowMap] = useState(false);
   const [muted, setMuted] = useState(false);
+  const [echoEnabled, setEchoEnabled] = useState(true);
+  const [echoAmount, setEchoAmount] = useState(32);
   const [audioStatus, setAudioStatus] = useState('Preparing grand piano…');
   const [message, setMessage] = useState('Load a MIDI file to begin your session');
   const [speed, setSpeed] = useState(1);
@@ -102,6 +104,8 @@ function App() {
   const fileInput = useRef<HTMLInputElement>(null);
   const synth = useRef<Tone.PolySynth | null>(null);
   const piano = useRef<Piano | null>(null);
+  const reverb = useRef<Tone.Reverb | null>(null);
+  const echoDelay = useRef<Tone.FeedbackDelay | null>(null);
   const startedAt = useRef(0);
   const offsetAtStart = useRef(0);
   const guideIndexRef = useRef(0);
@@ -134,11 +138,17 @@ function App() {
   const keyCount = visibleKeys.filter(n => !isBlack(n)).length;
 
   useEffect(() => {
+    const room = new Tone.Reverb({ decay: 2.8, preDelay: 0.025, wet: 0.32 }).toDestination();
+    const delay = new Tone.FeedbackDelay({ delayTime: 0.24, feedback: 0.22, wet: 0.12 }).toDestination();
+    reverb.current = room;
+    echoDelay.current = delay;
     const fallback = new Tone.PolySynth(Tone.Synth, {
       oscillator: { type: 'triangle' },
       envelope: { attack: 0.008, decay: 0.18, sustain: 0.24, release: 0.7 },
       volume: -8,
     }).toDestination();
+    fallback.connect(room);
+    fallback.connect(delay);
     synth.current = fallback;
     const instrument = new Piano({
       velocities: 5,
@@ -148,18 +158,30 @@ function App() {
       onLoadProgress: progress => setAudioStatus(`GRAND PIANO READY · ${Math.round(progress * 100)}% QUALITY`),
       onPlayable: () => setAudioStatus('GRAND PIANO READY'),
     }).toDestination();
+    instrument.connect(room);
+    instrument.connect(delay);
     piano.current = instrument;
     void instrument.load().catch(() => setAudioStatus('Synth fallback active · piano samples unavailable'));
     return () => {
       instrument.dispose();
       fallback.dispose();
+      room.dispose();
+      delay.dispose();
       piano.current = null;
       synth.current = null;
+      reverb.current = null;
+      echoDelay.current = null;
       cancelAnimationFrame(rafRef.current);
     };
   }, []);
 
   useEffect(() => { Tone.Destination.volume.value = muted ? -Infinity : 0; }, [muted]);
+
+  useEffect(() => {
+    const amount = echoEnabled ? echoAmount / 100 : 0;
+    if (reverb.current) reverb.current.wet.rampTo(amount * 0.42, 0.08);
+    if (echoDelay.current) echoDelay.current.wet.rampTo(amount * 0.24, 0.08);
+  }, [echoEnabled, echoAmount]);
 
   const stopClock = useCallback(() => {
     cancelAnimationFrame(rafRef.current);
@@ -427,7 +449,7 @@ function App() {
           <section className="piano-panel">
             <div className="panel-toolbar">
               <div className="track-title"><div className="track-dot" /><div><strong>{song?.name ?? 'Waiting for a MIDI file'}</strong><span>{song ? message : 'Load a MIDI file to see notes fall in real time'}</span></div></div>
-              <div className="panel-controls"><span className="audio-status">{audioStatus}</span><span className="mono">{fmtTime(position)} <i>/</i> {fmtTime(song?.duration ?? 0)}</span><button className="icon-button small" onClick={() => setMuted(v => !v)}>{muted ? <VolumeX size={15} /> : <Volume2 size={15} />}</button></div>
+              <div className="panel-controls"><button className={`echo-toggle ${echoEnabled ? 'echo-on' : ''}`} onClick={() => setEchoEnabled(v => !v)} title={echoEnabled ? 'Turn off sustain echo' : 'Turn on sustain echo'}><AudioLines size={13} /><span>ECHO</span></button><label className="echo-level" title="Echo amount"><input aria-label="Echo amount" type="range" min="0" max="100" value={echoAmount} onChange={e => setEchoAmount(Number(e.target.value))} /><span>{echoAmount}%</span></label><span className="audio-status">{audioStatus}</span><span className="mono">{fmtTime(position)} <i>/</i> {fmtTime(song?.duration ?? 0)}</span><button className="icon-button small" onClick={() => setMuted(v => !v)}>{muted ? <VolumeX size={15} /> : <Volume2 size={15} />}</button></div>
             </div>
             <div className="roll-wrap">
               <div className="roll-grid">
