@@ -1,0 +1,411 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Midi } from '@tonejs/midi';
+import * as Tone from 'tone';
+import {
+  AudioLines, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, Clock3,
+  FileAudio, FileMusic, Gauge, Headphones, Keyboard, Music2, Pause, Play,
+  Plus, RotateCcw, Settings2, SkipBack, SkipForward, Sparkles, Target,
+  Upload, Volume2, VolumeX, X,
+} from 'lucide-react';
+
+type Mode = 'follow' | 'score' | 'free';
+type NoteEvent = { id: number; midi: number; name: string; time: number; duration: number; velocity: number; track: string };
+type Song = { name: string; duration: number; bpm: number; notes: NoteEvent[]; tracks: string[] };
+type HitState = 'hit' | 'miss' | 'pending';
+
+const LOW = 21;
+const HIGH = 108;
+const WHITE_PITCHES = new Set([0, 2, 4, 5, 7, 9, 11]);
+const KEY_CODES = [
+  'KeyA','KeyW','KeyS','KeyE','KeyD','KeyF','KeyT','KeyG','KeyY','KeyH','KeyU','KeyJ',
+  'KeyK','KeyO','KeyL','KeyP','Semicolon','Quote','KeyZ','KeyX','KeyC','KeyV',
+  'KeyB','KeyN','KeyM','Comma','Period','Slash','Digit1','Digit2','Digit3','Digit4',
+  'Digit5','Digit6','Digit7','Digit8','Digit9','Digit0','Minus','Equal',
+  'BracketLeft','BracketRight','Backslash','Backquote',
+] as const;
+
+const noteName = (midi: number) => {
+  const names = ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'A♯', 'B'];
+  return names[midi % 12] + (Math.floor(midi / 12) - 1);
+};
+const isBlack = (midi: number) => !WHITE_PITCHES.has(midi % 12);
+const fmtTime = (seconds: number) => {
+  const s = Math.max(0, Math.floor(seconds));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+};
+const keyLabel = (code: string) => {
+  const map: Record<string, string> = { Semicolon: ';', Quote: "'", Comma: ',', Period: '.', Slash: '/', Minus: '-', Equal: '=', BracketLeft: '[', BracketRight: ']', Backslash: '\\', Backquote: '`' };
+  return map[code] ?? code.replace('Key', '').replace('Digit', '');
+};
+const keyboardMap = new Map<number, { code: string; shifted: boolean }>();
+KEY_CODES.forEach((code, index) => {
+  keyboardMap.set(LOW + index, { code, shifted: false });
+  keyboardMap.set(LOW + KEY_CODES.length + index, { code, shifted: true });
+});
+const mappedMidi = new Map<string, number>();
+keyboardMap.forEach((value, midi) => mappedMidi.set(`${value.shifted ? 'Shift+' : ''}${value.code}`, midi));
+
+function parseMidi(buffer: ArrayBuffer, fileName: string): Song {
+  const midi = new Midi(buffer);
+  const notes: NoteEvent[] = [];
+  let id = 0;
+  const trackNames: string[] = [];
+  midi.tracks.forEach((track, trackIndex) => {
+    if (track.name) trackNames.push(track.name);
+    track.notes.forEach(note => notes.push({
+      id: id++, midi: note.midi, name: noteName(note.midi), time: note.time,
+      duration: note.duration, velocity: note.velocity, track: track.name || `Track ${trackIndex + 1}`,
+    }));
+  });
+  notes.sort((a, b) => a.time - b.time || a.midi - b.midi);
+  const last = notes.reduce((end, note) => Math.max(end, note.time + note.duration), 0);
+  return { name: fileName.replace(/\.(mid|midi)$/i, ''), duration: Math.max(midi.duration, last), bpm: Math.round(midi.header.tempos[0]?.bpm ?? 120), notes, tracks: trackNames };
+}
+
+function App() {
+  const [song, setSong] = useState<Song | null>(null);
+  const [mode, setMode] = useState<Mode>('follow');
+  const [playing, setPlaying] = useState(false);
+  const [position, setPosition] = useState(0);
+  const [guideIndex, setGuideIndex] = useState(0);
+  const [hits, setHits] = useState<Record<number, HitState>>({});
+  const [pressed, setPressed] = useState<Set<number>>(new Set());
+  const [showMap, setShowMap] = useState(false);
+  const [volume, setVolume] = useState(0.72);
+  const [muted, setMuted] = useState(false);
+  const [octave, setOctave] = useState(4);
+  const [message, setMessage] = useState('Load a MIDI file to begin your session');
+  const [dragging, setDragging] = useState(false);
+  const [speed, setSpeed] = useState(1);
+  const [showTracks, setShowTracks] = useState(false);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const synth = useRef<Tone.PolySynth | null>(null);
+  const startedAt = useRef(0);
+  const offsetAtStart = useRef(0);
+  const guideIndexRef = useRef(0);
+  const hitsRef = useRef<Record<number, HitState>>({});
+  const positionRef = useRef(0);
+  const heldRef = useRef<Set<number>>(new Set());
+  const rafRef = useRef<number>(0);
+  const noteGroup = useMemo(() => {
+    if (!song) return [] as NoteEvent[][];
+    const groups: NoteEvent[][] = [];
+    song.notes.forEach(note => {
+      const lastGroup = groups[groups.length - 1];
+      if (lastGroup && Math.abs(lastGroup[0].time - note.time) < 0.035) lastGroup.push(note);
+      else groups.push([note]);
+    });
+    return groups;
+  }, [song]);
+  const currentGroup = noteGroup[guideIndex] ?? [];
+  const totalHits = Object.values(hits).filter(v => v === 'hit').length;
+  const totalMisses = Object.values(hits).filter(v => v === 'miss').length;
+  const judgedCount = totalHits + totalMisses;
+  const accuracy = judgedCount ? Math.round(totalHits / judgedCount * 100) : 100;
+  const currentNotes = song?.notes.filter(n => n.time >= position - 0.4 && n.time <= position + 5.5) ?? [];
+  const visibleStart = octave * 12 - 12;
+  const visibleKeys = Array.from({ length: 36 }, (_, i) => Math.min(HIGH, Math.max(LOW, visibleStart + i))).filter((n, i, arr) => arr.indexOf(n) === i);
+  const keyCount = visibleKeys.filter(n => !isBlack(n)).length;
+
+  useEffect(() => {
+    const player = new Tone.PolySynth(Tone.Synth, {
+      oscillator: { type: 'triangle' },
+      envelope: { attack: 0.008, decay: 0.18, sustain: 0.24, release: 0.7 },
+      volume: -8,
+    }).toDestination();
+    synth.current = player;
+    return () => { player.dispose(); synth.current = null; cancelAnimationFrame(rafRef.current); };
+  }, []);
+
+  useEffect(() => { Tone.Destination.volume.value = muted ? -Infinity : Tone.gainToDb(volume); }, [volume, muted]);
+
+  const stopClock = useCallback(() => {
+    cancelAnimationFrame(rafRef.current);
+    setPlaying(false);
+  }, []);
+
+  const resetSession = useCallback(() => {
+    stopClock();
+    setPosition(0);
+    positionRef.current = 0;
+    setGuideIndex(0);
+    guideIndexRef.current = 0;
+    setHits({});
+    hitsRef.current = {};
+    setPressed(new Set());
+    heldRef.current.clear();
+  }, [stopClock]);
+
+  const loadFile = useCallback(async (file?: File) => {
+    if (!file) return;
+    if (!/\.midi?$/i.test(file.name)) { setMessage('Please choose a .mid or .midi file'); return; }
+    try {
+      const parsed = parseMidi(await file.arrayBuffer(), file.name);
+      if (!parsed.notes.length) { setMessage('This MIDI file contains no playable notes'); return; }
+      setSong(parsed);
+      setMode('follow');
+      setPosition(0);
+      positionRef.current = 0;
+      setGuideIndex(0);
+      guideIndexRef.current = 0;
+      setHits({});
+      hitsRef.current = {};
+      setPlaying(false);
+      setMessage(`Loaded ${parsed.notes.length.toLocaleString()} notes across ${parsed.tracks.length || 1} track(s)`);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'Unable to read this MIDI file');
+    }
+  }, []);
+
+  const playSound = useCallback(async (midi: number, duration = 0.42, velocity = 0.8) => {
+    await Tone.start();
+    synth.current?.triggerAttackRelease(Tone.Frequency(midi, 'midi'), duration, Tone.now(), Math.max(0.08, velocity));
+  }, []);
+
+  const markHit = useCallback((noteId: number, state: HitState) => {
+    const next = { ...hitsRef.current, [noteId]: state };
+    hitsRef.current = next;
+    setHits(next);
+  }, []);
+
+  const pressNote = useCallback(async (midi: number) => {
+    if (midi < LOW || midi > HIGH || heldRef.current.has(midi)) return;
+    heldRef.current.add(midi);
+    setPressed(new Set(heldRef.current));
+    await playSound(midi);
+    if (!song || mode === 'free') return;
+    if (mode === 'follow') {
+      const group = noteGroup[guideIndexRef.current] ?? [];
+      const match = group.find(note => note.midi === midi && hitsRef.current[note.id] !== 'hit');
+      if (match) {
+        markHit(match.id, 'hit');
+        const remaining = group.filter(note => note.id !== match.id && hitsRef.current[note.id] !== 'hit');
+        if (!remaining.length) {
+          const nextIndex = guideIndexRef.current + 1;
+          guideIndexRef.current = nextIndex;
+          setGuideIndex(nextIndex);
+          if (nextIndex >= noteGroup.length) { setMessage('Beautiful performance — piece completed!'); stopClock(); }
+        }
+      } else {
+        setMessage('Try the highlighted note');
+      }
+    } else {
+      const candidates = song.notes.filter(note => hitsRef.current[note.id] === undefined && Math.abs(note.time - positionRef.current) <= 0.24 && note.midi === midi);
+      if (candidates.length) markHit(candidates[0].id, 'hit');
+    }
+  }, [song, mode, noteGroup, playSound, markHit, stopClock]);
+
+  const releaseNote = useCallback((midi: number) => {
+    heldRef.current.delete(midi);
+    setPressed(new Set(heldRef.current));
+  }, []);
+
+  const startClock = useCallback(() => {
+    if (!song) return;
+    startedAt.current = performance.now();
+    offsetAtStart.current = positionRef.current;
+    setPlaying(true);
+    const tick = () => {
+      const next = offsetAtStart.current + ((performance.now() - startedAt.current) / 1000) * speed;
+      const clamped = Math.min(song.duration, next);
+      positionRef.current = clamped;
+      setPosition(clamped);
+      if (mode === 'score') {
+        song.notes.forEach(note => {
+          if (hitsRef.current[note.id] === undefined && clamped > note.time + 0.25) markHit(note.id, 'miss');
+        });
+      }
+      if (clamped >= song.duration) { stopClock(); return; }
+      rafRef.current = requestAnimationFrame(tick);
+    };
+    rafRef.current = requestAnimationFrame(tick);
+  }, [song, mode, speed, markHit, stopClock]);
+
+  const togglePlayback = useCallback(() => {
+    if (!song) return;
+    if (playing) { stopClock(); return; }
+    if (mode === 'follow') {
+      const group = noteGroup[guideIndexRef.current];
+      if (!group) { resetSession(); return; }
+      setMessage('Your turn — play the highlighted notes');
+      setPlaying(true);
+    } else {
+      if (positionRef.current >= song.duration) resetSession();
+      startClock();
+    }
+  }, [song, playing, mode, noteGroup, guideIndex, stopClock, resetSession, startClock]);
+
+  useEffect(() => {
+    if (!song || mode !== 'follow' || !playing) return;
+    setMessage('Your turn — play the highlighted notes');
+  }, [song, mode, playing, guideIndex]);
+
+  useEffect(() => {
+    const down = (event: KeyboardEvent) => {
+      if (event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
+      if (event.target instanceof HTMLElement && ['INPUT', 'TEXTAREA', 'SELECT'].includes(event.target.tagName)) return;
+      if (event.code === 'Space') { event.preventDefault(); togglePlayback(); return; }
+      if (event.code === 'Escape') { stopClock(); return; }
+      const midi = mappedMidi.get(`${event.shiftKey ? 'Shift+' : ''}${event.code}`);
+      if (midi !== undefined) { event.preventDefault(); void pressNote(midi); }
+    };
+    const up = (event: KeyboardEvent) => {
+      const midi = mappedMidi.get(`${event.shiftKey ? 'Shift+' : ''}${event.code}`) ?? mappedMidi.get(event.code);
+      if (midi !== undefined) releaseNote(midi);
+    };
+    window.addEventListener('keydown', down);
+    window.addEventListener('keyup', up);
+    window.addEventListener('blur', () => { heldRef.current.clear(); setPressed(new Set()); });
+    return () => { window.removeEventListener('keydown', down); window.removeEventListener('keyup', up); };
+  }, [togglePlayback, stopClock, pressNote, releaseNote]);
+
+  useEffect(() => {
+    if (!song || mode === 'free' || mode === 'follow') return;
+    const timer = window.setInterval(() => {
+      const now = positionRef.current;
+      if (now >= song.duration) return;
+    }, 100);
+    return () => window.clearInterval(timer);
+  }, [song, mode]);
+
+  const seek = (next: number) => {
+    const value = Math.max(0, Math.min(song?.duration ?? 0, next));
+    positionRef.current = value;
+    setPosition(value);
+    if (mode === 'follow' && song) {
+      const index = noteGroup.findIndex(group => group[0].time >= value);
+      const nextIndex = index < 0 ? noteGroup.length : index;
+      guideIndexRef.current = nextIndex;
+      setGuideIndex(nextIndex);
+    }
+  };
+
+  const changeMode = (next: Mode) => {
+    stopClock();
+    setMode(next);
+    setMessage(next === 'follow' ? 'Play each highlighted note to continue' : next === 'score' ? 'Play along with the timeline and earn your score' : 'Free play — explore the keyboard');
+    if (next === 'follow') { setGuideIndex(0); guideIndexRef.current = 0; seek(0); }
+  };
+
+  const keyMapRows = useMemo(() => {
+    return Array.from({ length: 2 }, (_, layer) =>
+      KEY_CODES.map((code, index) => ({ code, midi: LOW + layer * KEY_CODES.length + index, shifted: layer === 1 })),
+    );
+  }, []);
+
+  const progress = song ? Math.min(100, (position / Math.max(song.duration, 1)) * 100) : 0;
+  const activeGroupIds = new Set(currentGroup.map(note => note.id));
+  const activeMidi = new Set(currentGroup.map(note => note.midi));
+
+  return (
+    <main className="app-shell">
+      <header className="topbar">
+        <div className="brand"><div className="brand-mark"><AudioLines size={21} /></div><span>melody<span className="brand-dot">.</span></span><span className="brand-tag">PIANO STUDIO</span></div>
+        <div className="topbar-right">
+          <div className="local-pill"><span className="live-dot" /> LOCAL SESSION</div>
+          <button className="icon-button" title="Keyboard shortcuts" onClick={() => setShowMap(v => !v)}><Keyboard size={17} /></button>
+          <button className="avatar">M</button>
+        </div>
+      </header>
+
+      <div className="workspace">
+        <aside className="sidebar">
+          <div className="side-label">WORKSPACE</div>
+          <button className="side-item active"><Music2 size={17} /> Piano Studio</button>
+          <button className="side-item" onClick={() => fileInput.current?.click()}><FileMusic size={17} /> MIDI Library <span className="side-plus"><Plus size={15} /></span></button>
+          <div className="side-divider" />
+          <div className="side-label">PRACTICE MODES</div>
+          <button className={`side-item ${mode === 'follow' ? 'selected' : ''}`} onClick={() => changeMode('follow')}><Headphones size={17} /> Follow Along</button>
+          <button className={`side-item ${mode === 'score' ? 'selected' : ''}`} onClick={() => changeMode('score')}><Target size={17} /> Score Challenge</button>
+          <button className={`side-item ${mode === 'free' ? 'selected' : ''}`} onClick={() => changeMode('free')}><Sparkles size={17} /> Free Play</button>
+          <div className="sidebar-bottom">
+            <div className="upgrade-card"><div className="upgrade-icon"><Sparkles size={16} /></div><strong>Your music, your pace.</strong><p>Practice with any MIDI file from your collection.</p></div>
+            <div className="profile-row"><div className="profile-avatar">M</div><div><strong>Local player</strong><span>Personal workspace</span></div><ChevronDown size={15} /></div>
+          </div>
+        </aside>
+
+        <section className="main-content">
+          <div className="page-heading">
+            <div><div className="eyebrow">YOUR PRACTICE SPACE <span> / </span> SESSION 01</div><h1>Piano Studio</h1><p>Turn every note into progress.</p></div>
+            <button className="secondary-button" onClick={() => setShowMap(v => !v)}><Keyboard size={16} /> Key mapping</button>
+          </div>
+
+          <section className="song-card">
+            <div className="song-art"><div className="art-orbit orbit-one" /><div className="art-orbit orbit-two" /><AudioLines size={38} strokeWidth={1.2} /></div>
+            <div className="song-info"><div className="eyebrow">NOW IN YOUR STUDIO</div><h2>{song?.name ?? 'No MIDI selected'}</h2><p>{song ? `${song.notes.length.toLocaleString()} notes · ${song.tracks.length || 1} tracks · ${song.bpm} BPM` : 'Bring a song to life. Load a MIDI file to get started.'}</p><div className="song-tags"><span><FileAudio size={12} /> MIDI FILE</span><span><AudioLines size={12} /> 88-KEY RANGE</span></div></div>
+            <div className="song-actions"><button className="primary-button" onClick={() => fileInput.current?.click()}><Upload size={16} /> Load MIDI</button><input ref={fileInput} type="file" accept=".mid,.midi,audio/midi,audio/x-midi" hidden onChange={e => void loadFile(e.target.files?.[0])} /><span className="file-hint">.MID · .MIDI</span></div>
+          </section>
+
+          <div className="section-title-row"><div><div className="eyebrow">CHOOSE YOUR EXPERIENCE</div><h2>Practice mode</h2></div><span className="subtle-label">SELECT A MODE</span></div>
+          <div className="mode-grid">
+            <button className={`mode-card ${mode === 'follow' ? 'mode-active' : ''}`} onClick={() => changeMode('follow')}><div className="mode-icon purple"><Headphones size={19} /></div><div className="mode-copy"><strong>Follow Along</strong><span>Wait for your notes. Play at your own pace.</span></div><span className="mode-check">{mode === 'follow' ? '✓' : '01'}</span></button>
+            <button className={`mode-card ${mode === 'score' ? 'mode-active' : ''}`} onClick={() => changeMode('score')}><div className="mode-icon orange"><Target size={19} /></div><div className="mode-copy"><strong>Score Challenge</strong><span>Keep up with the song and hit every note.</span></div><span className="mode-check">{mode === 'score' ? '✓' : '02'}</span></button>
+            <button className={`mode-card ${mode === 'free' ? 'mode-active' : ''}`} onClick={() => changeMode('free')}><div className="mode-icon green"><Sparkles size={19} /></div><div className="mode-copy"><strong>Free Play</strong><span>No pressure. Explore the full piano.</span></div><span className="mode-check">{mode === 'free' ? '✓' : '03'}</span></button>
+          </div>
+
+          <div className="section-title-row performance-heading"><div><div className="eyebrow">LIVE PERFORMANCE</div><h2>Falling notes</h2></div><div className="performance-tools"><span className="status-chip"><span className={playing ? 'live-dot' : 'idle-dot'} /> {playing ? 'PLAYING' : 'READY'}</span><button className="icon-button" onClick={() => setShowTracks(v => !v)} title="Track information"><Settings2 size={16} /></button></div></div>
+
+          <section className="piano-panel">
+            <div className="panel-toolbar">
+              <div className="track-title"><div className="track-dot" /><div><strong>{song?.name ?? 'Waiting for a MIDI file'}</strong><span>{song ? message : 'Load a MIDI file to see notes fall in real time'}</span></div></div>
+              <div className="panel-controls"><span className="mono">{fmtTime(position)} <i>/</i> {fmtTime(song?.duration ?? 0)}</span><button className="icon-button small" onClick={() => setMuted(v => !v)}>{muted ? <VolumeX size={15} /> : <Volume2 size={15} />}</button></div>
+            </div>
+            <div className="roll-wrap">
+              <div className="roll-grid">
+                <div className="roll-ruler"><span>C8</span><span>C7</span><span>C6</span><span>C5</span><span>C4</span></div>
+                <div className="roll-canvas">
+                  {Array.from({ length: 9 }, (_, i) => <div className="octave-line" key={i} style={{ top: `${i * 12.5}%` }} />)}
+                  <div className="roll-glow" />
+                  {song && currentNotes.map(note => {
+                    const y = 100 - ((note.midi - LOW) / (HIGH - LOW)) * 100;
+                    const x = ((note.time - position + 5.5) / 5.5) * 100;
+                    const width = Math.max(0.7, (note.duration / 5.5) * 100);
+                    const hit = hits[note.id];
+                    const isTarget = mode === 'follow' && activeGroupIds.has(note.id);
+                    return <div key={note.id} className={`fall-note ${isBlack(note.midi) ? 'black-note' : ''} ${isTarget ? 'target-note' : ''} ${hit === 'hit' ? 'hit-note' : ''} ${hit === 'miss' ? 'miss-note' : ''}`} style={{ left: `${Math.max(0, x)}%`, top: `${y}%`, width: `${Math.max(0.7, Math.min(width, 100 - x))}%` }} title={`${note.name} · ${note.track}`}><span>{note.name}</span></div>;
+                  })}
+                  {mode === 'follow' && currentGroup.length > 0 && <div className="wait-line"><span>PLAY THIS NOTE</span></div>}
+                  {!song && <div className="empty-roll"><div className="empty-roll-icon"><FileMusic size={23} /></div><strong>Your piano roll is waiting</strong><span>Upload a MIDI file to see every note mapped to the keyboard.</span><button className="text-button" onClick={() => fileInput.current?.click()}>Choose a MIDI file <ChevronRight size={14} /></button></div>}
+                  <div className="playhead" />
+                </div>
+              </div>
+            </div>
+            <div className="piano-keyboard">
+              <div className="piano-range"><button onClick={() => setOctave(v => Math.max(2, v - 1))}><ChevronLeft size={14} /></button><span>OCTAVE {octave - 1} — {octave + 1}</span><button onClick={() => setOctave(v => Math.min(8, v + 1))}><ChevronRight size={14} /></button></div>
+              <div className="keys">
+                {visibleKeys.filter(n => !isBlack(n)).map(midi => {
+                  const active = pressed.has(midi);
+                  const map = keyboardMap.get(midi);
+                  return <button key={midi} className={`piano-key white-key ${active ? 'key-pressed' : ''} ${activeMidi.has(midi) ? 'key-target' : ''}`} style={{ width: `${100 / keyCount}%` }} onPointerDown={e => { e.preventDefault(); void pressNote(midi); }} onPointerUp={() => releaseNote(midi)} onPointerLeave={() => releaseNote(midi)}><span className="key-note">{noteName(midi)}</span><span className="key-letter">{map ? `${map.shifted ? '⇧ ' : ''}${keyLabel(map.code)}` : ''}</span></button>;
+                })}
+                {visibleKeys.filter(n => isBlack(n)).map(midi => {
+                  const prevWhite = visibleKeys.filter(n => !isBlack(n) && n < midi).length;
+                  const active = pressed.has(midi);
+                  const map = keyboardMap.get(midi);
+                  return <button key={midi} className={`piano-key black-key ${active ? 'key-pressed' : ''} ${activeMidi.has(midi) ? 'key-target' : ''}`} style={{ left: `${(prevWhite / keyCount) * 100 - 0.55}%` }} onPointerDown={e => { e.preventDefault(); void pressNote(midi); }} onPointerUp={() => releaseNote(midi)} onPointerLeave={() => releaseNote(midi)}><span className="key-letter">{map ? `${map.shifted ? '⇧' : ''}${keyLabel(map.code)}` : ''}</span></button>;
+                })}
+              </div>
+            </div>
+            <div className="player-controls">
+              <div className="player-left"><button className="icon-button" onClick={() => { resetSession(); }} title="Restart"><RotateCcw size={16} /></button><button className="icon-button" onClick={() => seek(position - 5)} title="Back five seconds"><SkipBack size={16} /></button><button className="play-button" onClick={togglePlayback} disabled={!song && mode !== 'free'}>{playing ? <Pause size={19} fill="currentColor" /> : <Play size={19} fill="currentColor" />}</button><button className="icon-button" onClick={() => seek(position + 5)} title="Forward five seconds"><SkipForward size={16} /></button></div>
+              <div className="timeline"><div className="timeline-track" onClick={e => { if (!song) return; const rect = e.currentTarget.getBoundingClientRect(); seek(((e.clientX - rect.left) / rect.width) * song.duration); }}><div className="timeline-fill" style={{ width: `${progress}%` }} /><div className="timeline-knob" style={{ left: `${progress}%` }} /></div><div className="timeline-labels"><span>{fmtTime(position)}</span><span>{fmtTime(song?.duration ?? 0)}</span></div></div>
+              <div className="player-right"><label className="speed-control"><Gauge size={14} /><select value={speed} onChange={e => setSpeed(Number(e.target.value))}><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1">1×</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option></select></label><button className="icon-button" onClick={() => setMuted(v => !v)}>{muted ? <VolumeX size={16} /> : <Volume2 size={16} />}</button></div>
+            </div>
+          </section>
+
+          <div className="stats-row">
+            <div className="stat-card"><div className="stat-icon purple"><Target size={16} /></div><div><span>ACCURACY</span><strong>{mode === 'free' ? '—' : `${accuracy}%`}</strong></div><small>{mode === 'free' ? 'Free play' : `${totalHits} notes hit`}</small></div>
+            <div className="stat-card"><div className="stat-icon green"><Sparkles size={16} /></div><div><span>NOTES HIT</span><strong>{mode === 'free' ? '—' : totalHits}</strong></div><small>{mode === 'free' ? 'No judgement' : `${totalMisses} missed`}</small></div>
+            <div className="stat-card"><div className="stat-icon orange"><Clock3 size={16} /></div><div><span>SESSION TIME</span><strong>{fmtTime(position)}</strong></div><small>{song ? `${Math.round(song.duration)} sec total` : 'Ready when you are'}</small></div>
+          </div>
+
+          {showTracks && <div className="track-popover"><div><strong>MIDI tracks</strong><button onClick={() => setShowTracks(false)}><X size={15} /></button></div>{song?.tracks.length ? song.tracks.map((track, i) => <span key={i}><i />{track}</span>) : <p>No track data available</p>}</div>}
+          {showMap && <section className="keymap-panel"><div className="keymap-header"><div><div className="eyebrow">FULL RANGE INPUT</div><h3>Laptop keyboard map</h3><p>44 physical keys × 2 layers = 88 piano notes. Hold Shift for the upper layer.</p></div><button className="icon-button" onClick={() => setShowMap(false)}><X size={17} /></button></div>{keyMapRows.map((row, layer) => <div className="keymap-row" key={layer}><span className="layer-label">{layer === 0 ? 'BASE' : 'SHIFT'}</span><div className="keymap-keys">{row.map(item => <div className="keymap-key" key={item.code}><kbd>{item.shifted ? '⇧ ' : ''}{keyLabel(item.code)}</kbd><span>{noteName(item.midi)}</span></div>)}</div></div>)}</section>}
+          <footer><span>MELODY PIANO STUDIO <i>·</i> LOCAL MIDI ENGINE</span><span><CircleHelp size={13} /> Press <kbd>SPACE</kbd> to play / pause</span></footer>
+        </section>
+      </div>
+    </main>
+  );
+}
+
+export default App;
