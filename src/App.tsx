@@ -363,12 +363,12 @@ function App() {
               <div className="roll-grid">
                 <div className="roll-ruler"><span>C8</span><span>C7</span><span>C6</span><span>C5</span><span>C4</span></div>
                 <div className="roll-canvas">
-                  {Array.from({ length: 9 }, (_, i) => <div className="octave-line" key={i} style={{ top: `${i * 12.5}%` }} />)}
+                  {Array.from({ length: 9 }, (_, i) => <div className="octave-line" key={i} style={{ left: `${i * 12.5}%` }} />)}
                   <div className="roll-glow" />
                   {song && currentNotes.map(note => {
                     const x = ((note.midi - LOW) / (HIGH - LOW + 1)) * 100;
-                    const y = 100 - ((note.time - position) / 5.5) * 100;
-                    const height = Math.max(2, (note.duration / 5.5) * 100);
+                    const y = 90 - ((note.time - position) / 5.5) * 90;
+                    const height = Math.max(2, (note.duration / 5.5) * 90);
                     const hit = hits[note.id];
                     const isTarget = mode === 'follow' && activeGroupIds.has(note.id);
                     return <div key={note.id} className={`fall-note ${isBlack(note.midi) ? 'black-note' : ''} ${isTarget ? 'target-note' : ''} ${hit === 'hit' ? 'hit-note' : ''} ${hit === 'miss' ? 'miss-note' : ''}`} style={{ left: `${x}%`, top: `${y}%`, width: `${100 / (HIGH - LOW + 1) * 1.35}%`, height: `${Math.min(height, 100)}%` }} title={`${note.name} · ${note.track}`}><span>{note.name}</span></div>;
