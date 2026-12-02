@@ -61,3 +61,11 @@
 .layer-label{width:150px;flex:none;line-height:1.5}
 .keymap-hint{font-size:9px;line-height:1.6;color:#8f97a8;margin:12px 0 0 160px}
 @media(max-width:760px){.piano-range{justify-content:flex-start;flex-wrap:wrap;height:auto;min-height:28px}.core-range-rail{font-size:7px}.layer-label{width:100%;padding:0}.keymap-row{flex-wrap:wrap}.keymap-hint{margin-left:0}}
+
+
+/* Piano tone preset selector */
+.tone-preset-control{height:27px;display:flex;align-items:center;gap:6px;padding:0 7px;border:1px solid #51466f;border-radius:6px;background:#211d31;color:#cbbcff;font:700 8px 'DM Mono',monospace;letter-spacing:.7px;white-space:nowrap}
+.tone-preset-control select{max-width:112px;border:0;outline:0;background:transparent;color:#eee9ff;font:600 9px 'DM Mono',monospace;cursor:pointer}
+.tone-preset-control option{background:#171923;color:#eee9ff}
+@media(max-width:760px){.tone-preset-control{height:25px;padding:0 5px;gap:4px;font-size:7px}.tone-preset-control select{max-width:86px;font-size:8px}}
+@media(max-width:420px){.tone-preset-control select{max-width:75px}}
