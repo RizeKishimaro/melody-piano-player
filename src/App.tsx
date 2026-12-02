@@ -103,7 +103,7 @@ function App() {
   const judgedCount = totalHits + totalMisses;
   const accuracy = judgedCount ? Math.round(totalHits / judgedCount * 100) : 100;
   const currentNotes = song?.notes.filter(n => n.time >= position - 0.4 && n.time <= position + 5.5) ?? [];
-  const visibleStart = octave * 12 - 12;
+  const visibleStart = Math.min(HIGH - 35, Math.max(LOW, octave * 12 - 12));
   const visibleKeys = Array.from({ length: 36 }, (_, i) => Math.min(HIGH, Math.max(LOW, visibleStart + i))).filter((n, i, arr) => arr.indexOf(n) === i);
   const keyCount = visibleKeys.filter(n => !isBlack(n)).length;
 
@@ -290,8 +290,11 @@ function App() {
   };
 
   const changeMode = (next: Mode) => {
-    stopClock();
+    resetSession();
     setMode(next);
+    setHits({});
+    hitsRef.current = {};
+    playedNotesRef.current.clear();
     setMessage(next === 'follow' ? 'Play each highlighted note to continue' : next === 'score' ? 'Play along with the timeline and earn your score' : 'Free play — explore the keyboard');
     if (next === 'follow') { setGuideIndex(0); guideIndexRef.current = 0; seek(0); }
   };
@@ -396,7 +399,7 @@ function App() {
               </div>
             </div>
             <div className="player-controls">
-              <div className="player-left"><button className="icon-button" onClick={() => { resetSession(); }} title="Restart"><RotateCcw size={16} /></button><button className="icon-button" onClick={() => seek(position - 5)} title="Back five seconds"><SkipBack size={16} /></button><button className="play-button" onClick={togglePlayback} disabled={!song && mode !== 'free'}>{playing ? <Pause size={19} fill="currentColor" /> : <Play size={19} fill="currentColor" />}</button><button className="icon-button" onClick={() => seek(position + 5)} title="Forward five seconds"><SkipForward size={16} /></button></div>
+              <div className="player-left"><button className="icon-button" onClick={() => { resetSession(); }} title="Restart"><RotateCcw size={16} /></button><button className="icon-button" onClick={() => seek(position - 5)} title="Back five seconds"><SkipBack size={16} /></button><button className="play-button" onClick={togglePlayback} disabled={!song}>{playing ? <Pause size={19} fill="currentColor" /> : <Play size={19} fill="currentColor" />}</button><button className="icon-button" onClick={() => seek(position + 5)} title="Forward five seconds"><SkipForward size={16} /></button></div>
               <div className="timeline"><div className="timeline-track" onClick={e => { if (!song) return; const rect = e.currentTarget.getBoundingClientRect(); seek(((e.clientX - rect.left) / rect.width) * song.duration); }}><div className="timeline-fill" style={{ width: `${progress}%` }} /><div className="timeline-knob" style={{ left: `${progress}%` }} /></div><div className="timeline-labels"><span>{fmtTime(position)}</span><span>{fmtTime(song?.duration ?? 0)}</span></div></div>
               <div className="player-right"><label className="speed-control"><Gauge size={14} /><select value={speed} onChange={e => setSpeed(Number(e.target.value))}><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1">1×</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option></select></label><button className="icon-button" onClick={() => setMuted(v => !v)}>{muted ? <VolumeX size={16} /> : <Volume2 size={16} />}</button></div>
             </div>
