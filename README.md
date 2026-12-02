@@ -9,7 +9,8 @@ A local-first MIDI piano learning game with a falling-note piano roll, three pra
 - **Follow Along:** playback pauses at each note/chord until the correct keys are played.
 - **Score Mode:** the song runs on its MIDI timeline while notes are judged for timing and pitch.
 - **Free Play:** use the on-screen piano or laptop keyboard as an instrument without judgement.
-- 88-key piano display (A0–C8), with scrolling keyboard range and octave navigation.
+- Full 88-key piano display (A0–C8) shown together; on narrow screens the complete keyboard scrolls horizontally.
+- High-contrast laptop key indicators printed directly on white and black keys, with hover titles showing note and keyboard mapping.
 - Keyboard mapping across a full 88-note range using two physical-keyboard layers (Shift for the upper layer).
 - Multisampled grand-piano audio with progressive sample loading and a lightweight synth fallback.
 - Local MIDI playback; no account or application backend required (sample audio is fetched from the d-piano sample host).
