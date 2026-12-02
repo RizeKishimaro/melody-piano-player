@@ -368,7 +368,7 @@ function App() {
                 <div className="roll-canvas">
                   {Array.from({ length: 9 }, (_, i) => <div className="octave-line" key={i} style={{ left: `${i * 12.5}%` }} />)}
                   <div className="roll-glow" />
-                  {song && currentNotes.map(note => {
+                  {song && mode !== 'free' && currentNotes.map(note => {
                     const x = ((note.midi - LOW) / (HIGH - LOW + 1)) * 100;
                     const y = 90 - ((note.time - position) / 5.5) * 90;
                     const height = Math.max(2, (note.duration / 5.5) * 90);
