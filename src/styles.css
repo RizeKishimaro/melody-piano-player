@@ -38,3 +38,8 @@
 .echo-level span{min-width:24px}
 @media(max-width:760px){.panel-controls{gap:5px}.echo-toggle{height:25px;padding:0 6px;font-size:7px}.echo-level input{width:38px}.echo-level span{font-size:7px}.panel-controls .audio-status{display:none}}
 @media(max-width:420px){.echo-level input{width:30px}.echo-toggle{gap:3px}}
+
+
+.pedal-toggle{height:27px;padding:0 8px;border:1px solid #343b4b;border-radius:6px;background:#171b25;color:#8d96a8;display:flex;align-items:center;gap:5px;font:700 8px 'DM Mono',monospace;letter-spacing:.8px}
+.pedal-toggle.pedal-on{color:#b8f0d6;border-color:#4c987b;background:#17372e;box-shadow:0 0 12px #79d8b020}
+@media(max-width:760px){.pedal-toggle{height:25px;padding:0 6px;font-size:7px}}
