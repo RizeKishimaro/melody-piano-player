@@ -462,8 +462,14 @@ function App() {
     if (role !== 'band') return;
     const velocity = Math.max(0.08, Math.min(0.9, note.velocity * 0.58));
     if (track?.percussion) {
-      if (note.midi < 48) drumKick.current?.triggerAttackRelease('C1', '8n', audioTime, velocity);
-      else drumNoise.current?.triggerAttackRelease('16n', audioTime, velocity * 0.72);
+      // General MIDI percussion note numbers: 35–36 kick, 37–40 snare/side-stick,
+      // 42/44/46 closed/pedal/open hi-hat. Use short noise bursts for cymbals.
+      if (note.midi === 35 || note.midi === 36) {
+        drumKick.current?.triggerAttackRelease('C1', '8n', audioTime, velocity);
+      } else {
+        const duration = note.midi === 46 ? '8n' : note.midi === 42 || note.midi === 44 ? '32n' : '16n';
+        drumNoise.current?.triggerAttackRelease(duration, audioTime, velocity * (note.midi === 42 || note.midi === 44 ? 0.48 : 0.72));
+      }
       return;
     }
     const pitch = toneNoteName(note.midi);
@@ -768,7 +774,7 @@ function App() {
             <span className="subtle-label">88-KEY INSTRUMENT</span>
           </div>
 
-          <div className="section-title-row performance-heading"><div><div className="eyebrow">LIVE PERFORMANCE</div><h2>Falling notes</h2></div><div className="performance-tools"><span className="status-chip"><span className={playing ? 'live-dot' : 'idle-dot'} /> {playing ? 'PLAYING' : 'READY'}</span><button className="icon-button" onClick={() => setShowTracks(v => !v)} title="Track information"><Settings2 size={16} /></button></div></div>
+          <div className="section-title-row performance-heading"><div><div className="eyebrow">LIVE PERFORMANCE</div><h2>Falling notes</h2></div><div className="performance-tools"><span className="status-chip"><span className={playing ? 'live-dot' : 'idle-dot'} /> {playing ? 'PLAYING' : 'READY'}</span><button className="icon-button" onClick={() => setShowTracks(v => !v)} title="Open track / instrument mixer"><Settings2 size={16} /></button></div></div>
 
           <section className="piano-panel">
             <div className="panel-toolbar">
@@ -849,7 +855,7 @@ function App() {
           {showTracks && <section className="track-popover track-mixer"><div><strong>Track / Instrument Mixer</strong><button onClick={() => setShowTracks(false)} aria-label="Close mixer"><X size={15} /></button></div>
             <label className="band-volume"><span>BACKING BAND VOLUME</span><input aria-label="Backing band volume" type="range" min="0" max="100" value={backingVolume} onChange={e => setBackingVolume(Number(e.target.value))} /><b>{backingVolume}%</b></label>
             {song?.tracks.length ? song.tracks.map(track => <div className="mixer-track" key={track.id}>
-              <div className="mixer-track-name"><i className={track.percussion ? 'drum-dot' : ''} /><span><strong>{track.name}</strong><small>{track.instrumentName} · {track.percussion ? 'Drums' : track.family} · {track.noteCount} notes</small></span></div>
+              <div className="mixer-track-name"><i className={track.percussion ? 'drum-dot' : ''} /><span><strong>{track.name}</strong><small>{track.instrumentName} · {track.percussion ? 'Drums' : track.family} · Ch {track.channel + 1}{track.programNumber >= 0 && !track.percussion ? ` · GM ${track.programNumber + 1}` : ''} · {track.noteCount} notes</small></span></div>
               <select aria-label={`Role for ${track.name}`} value={trackRoles[track.id] ?? track.defaultRole} onChange={e => { const role = e.target.value as TrackRole; setTrackRoles(current => ({ ...current, [track.id]: role })); setSong(current => current ? { ...current, notes: current.allNotes.filter(note => { const selected = trackRoles[note.trackId] ?? current.tracks.find(item => item.id === note.trackId)?.defaultRole ?? 'band'; return note.trackId === track.id ? role === 'piano' : selected === 'piano'; }), backingNotes: current.allNotes.filter(note => { const selected = trackRoles[note.trackId] ?? current.tracks.find(item => item.id === note.trackId)?.defaultRole ?? 'band'; return note.trackId === track.id ? role === 'band' : selected === 'band'; }) } : current); }}>
                 <option value="piano">You Play (Piano)</option><option value="band">Band Auto-Play</option><option value="mute">Mute</option>
               </select>
