@@ -10,11 +10,12 @@ A local-first MIDI piano learning game with a falling-note piano roll, three pra
 - **Free Play:** use the on-screen piano or laptop keyboard as an instrument without judgement.
 - 88-key piano display (A0–C8), with scrolling keyboard range and octave navigation.
 - Keyboard mapping across a full 88-note range using two physical-keyboard layers (Shift for the upper layer).
-- Local playback and synthesis; no account or backend required.
+- Multisampled grand-piano audio with progressive sample loading and a lightweight synth fallback.
+- Local MIDI playback; no account or application backend required (sample audio is fetched from the d-piano sample host).
 
 ## Stack
 
-React, TypeScript, Vite, Tone.js, and @tonejs/midi.
+React, TypeScript, Vite, Tone.js, @tonejs/midi, and d-piano (multisampled Salamander Grand Piano).
 
 ## Development
 
