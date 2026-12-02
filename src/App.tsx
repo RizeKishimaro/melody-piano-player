@@ -6,7 +6,7 @@ import {
   AudioLines, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, Clock3,
   FileAudio, FileMusic, Gauge, GraduationCap, Headphones, Keyboard, Music2, Pause, Play,
   Plus, RotateCcw, Settings2, SkipBack, SkipForward, Sparkles, Target,
-  Upload, Volume2, VolumeX, X,
+  Volume2, VolumeX, X,
 } from 'lucide-react';
 
 type Mode = 'tutorial' | 'follow' | 'score' | 'free';
@@ -129,7 +129,6 @@ function App() {
   const [showMap, setShowMap] = useState(false);
   const [muted, setMuted] = useState(false);
   const [echoEnabled, setEchoEnabled] = useState(true);
-  const [echoAmount, setEchoAmount] = useState(32);
   const [sustainPedal, setSustainPedal] = useState(false);
   const [audioStatus, setAudioStatus] = useState('Preparing grand piano…');
   const [message, setMessage] = useState('Load a MIDI file to begin your session');
