@@ -380,7 +380,7 @@ function App() {
               </div>
             </div>
             <div className="piano-keyboard">
-              <div className="piano-range"><button onClick={() => setOctave(v => Math.max(2, v - 1))}><ChevronLeft size={14} /></button><span>OCTAVE {octave - 2} — {octave + 1}</span><button onClick={() => setOctave(v => Math.min(8, v + 1))}><ChevronRight size={14} /></button></div>
+              <div className="piano-range"><button onClick={() => setOctave(v => Math.max(2, v - 1))}><ChevronLeft size={14} /></button><span>RANGE {noteName(visibleKeys[0])} — {noteName(visibleKeys[visibleKeys.length - 1])}</span><button onClick={() => setOctave(v => Math.min(8, v + 1))}><ChevronRight size={14} /></button></div>
               <div className="keys">
                 {visibleKeys.filter(n => !isBlack(n)).map(midi => {
                   const active = pressed.has(midi);
