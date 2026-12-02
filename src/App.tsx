@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Midi } from '@tonejs/midi';
+import { Piano } from 'd-piano';
 import * as Tone from 'tone';
 import {
   AudioLines, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, Clock3,
@@ -24,6 +25,10 @@ const KEY_CODES = [
   'BracketLeft','BracketRight','Backslash','Backquote',
 ] as const;
 
+const toneNoteName = (midi: number) => {
+  const names = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+  return names[midi % 12] + (Math.floor(midi / 12) - 1);
+};
 const noteName = (midi: number) => {
   const names = ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'A♯', 'B'];
   return names[midi % 12] + (Math.floor(midi / 12) - 1);
@@ -72,12 +77,14 @@ function App() {
   const [pressed, setPressed] = useState<Set<number>>(new Set());
   const [showMap, setShowMap] = useState(false);
   const [muted, setMuted] = useState(false);
+  const [audioStatus, setAudioStatus] = useState('Preparing grand piano…');
   const [octave, setOctave] = useState(4);
   const [message, setMessage] = useState('Load a MIDI file to begin your session');
   const [speed, setSpeed] = useState(1);
   const [showTracks, setShowTracks] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const synth = useRef<Tone.PolySynth | null>(null);
+  const piano = useRef<Piano | null>(null);
   const startedAt = useRef(0);
   const offsetAtStart = useRef(0);
   const guideIndexRef = useRef(0);
@@ -108,13 +115,29 @@ function App() {
   const keyCount = visibleKeys.filter(n => !isBlack(n)).length;
 
   useEffect(() => {
-    const player = new Tone.PolySynth(Tone.Synth, {
+    const fallback = new Tone.PolySynth(Tone.Synth, {
       oscillator: { type: 'triangle' },
       envelope: { attack: 0.008, decay: 0.18, sustain: 0.24, release: 0.7 },
       volume: -8,
     }).toDestination();
-    synth.current = player;
-    return () => { player.dispose(); synth.current = null; cancelAnimationFrame(rafRef.current); };
+    synth.current = fallback;
+    const instrument = new Piano({
+      velocities: 5,
+      minNote: LOW,
+      maxNote: HIGH,
+      maxPolyphony: 48,
+      onLoadProgress: progress => setAudioStatus(`Loading grand piano ${Math.round(progress * 100)}%`),
+      onPlayable: () => setAudioStatus('GRAND PIANO READY'),
+    }).toDestination();
+    piano.current = instrument;
+    void instrument.load().catch(() => setAudioStatus('Synth fallback active · piano samples unavailable'));
+    return () => {
+      instrument.dispose();
+      fallback.dispose();
+      piano.current = null;
+      synth.current = null;
+      cancelAnimationFrame(rafRef.current);
+    };
   }, []);
 
   useEffect(() => { Tone.Destination.volume.value = muted ? -Infinity : 0; }, [muted]);
@@ -160,9 +183,13 @@ function App() {
     }
   }, [stopClock]);
 
-  const playSound = useCallback(async (midi: number, duration = 0.42, velocity = 0.8) => {
+  const playSound = useCallback(async (midi: number, velocity = 0.8) => {
     await Tone.start();
-    synth.current?.triggerAttackRelease(Tone.Frequency(midi, 'midi'), duration, Tone.now(), Math.max(0.08, velocity));
+    if (piano.current?.loaded) {
+      piano.current.keyDown({ note: toneNoteName(midi), velocity });
+    } else {
+      synth.current?.triggerAttackRelease(Tone.Frequency(midi, 'midi'), 0.42, Tone.now(), Math.max(0.08, velocity));
+    }
   }, []);
 
   const markHit = useCallback((noteId: number, state: HitState) => {
@@ -202,6 +229,7 @@ function App() {
   }, [song, mode, noteGroup, playSound, markHit, stopClock]);
 
   const releaseNote = useCallback((midi: number) => {
+    piano.current?.keyUp({ note: toneNoteName(midi) });
     heldRef.current.delete(midi);
     setPressed(new Set(heldRef.current));
   }, []);
@@ -220,7 +248,14 @@ function App() {
         song.notes.forEach(note => {
           if (note.time >= previous - 0.025 && note.time <= clamped && !playedNotesRef.current.has(note.id)) {
             playedNotesRef.current.add(note.id);
-            synth.current?.triggerAttackRelease(Tone.Frequency(note.midi, 'midi'), Math.max(0.08, note.duration), Tone.now(), Math.max(0.08, note.velocity));
+            if (piano.current?.loaded) {
+              const noteTime = Tone.now();
+              const noteNameForAudio = toneNoteName(note.midi);
+              piano.current.keyDown({ note: noteNameForAudio, time: noteTime, velocity: note.velocity });
+              piano.current.keyUp({ note: noteNameForAudio, time: noteTime + Math.max(0.08, note.duration) });
+            } else {
+              synth.current?.triggerAttackRelease(Tone.Frequency(note.midi, 'midi'), Math.max(0.08, note.duration), Tone.now(), Math.max(0.08, note.velocity));
+            }
           }
         });
       }
@@ -360,7 +395,7 @@ function App() {
           <section className="piano-panel">
             <div className="panel-toolbar">
               <div className="track-title"><div className="track-dot" /><div><strong>{song?.name ?? 'Waiting for a MIDI file'}</strong><span>{song ? message : 'Load a MIDI file to see notes fall in real time'}</span></div></div>
-              <div className="panel-controls"><span className="mono">{fmtTime(position)} <i>/</i> {fmtTime(song?.duration ?? 0)}</span><button className="icon-button small" onClick={() => setMuted(v => !v)}>{muted ? <VolumeX size={15} /> : <Volume2 size={15} />}</button></div>
+              <div className="panel-controls"><span className="audio-status">{audioStatus}</span><span className="mono">{fmtTime(position)} <i>/</i> {fmtTime(song?.duration ?? 0)}</span><button className="icon-button small" onClick={() => setMuted(v => !v)}>{muted ? <VolumeX size={15} /> : <Volume2 size={15} />}</button></div>
             </div>
             <div className="roll-wrap">
               <div className="roll-grid">
