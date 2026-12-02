@@ -105,6 +105,7 @@ function parseMidi(buffer: ArrayBuffer, fileName: string): Song {
   const allNotes: (NoteEvent & { trackId: string })[] = [];
   const pedalEvents: PedalEvent[] = [];
   const tracks: MidiTrackInfo[] = [];
+  const hasNonDefaultProgram = midi.tracks.some(track => Number(track.instrument?.number ?? 0) > 0);
   let id = 0;
   midi.tracks.forEach((track, trackIndex) => {
     const trackId = `track-${trackIndex}`;
@@ -114,7 +115,7 @@ function parseMidi(buffer: ArrayBuffer, fileName: string): Song {
     const family = String(instrument?.family || 'Other');
     const percussion = Boolean(instrument?.percussion) || track.channel === 9;
     const pianoKeyword = /piano|keys?|keyboard|electrics*piano|rhodes|clavinet/i.test(name);
-    const gmPiano = programNumber >= 0 && programNumber <= 7;
+    const gmPiano = hasNonDefaultProgram && programNumber >= 0 && programNumber <= 7;
     const isPiano = !percussion && (gmPiano || pianoKeyword);
     tracks.push({
       id: trackId, name, instrumentName: instrument?.name || (percussion ? 'Drum Kit' : family),
@@ -687,6 +688,12 @@ function App() {
       const nextIndex = index < 0 ? noteGroup.length : index;
       guideIndexRef.current = nextIndex;
       setGuideIndex(nextIndex);
+      const targetTime = noteGroup[nextIndex]?.[0]?.time;
+      if (playing && targetTime !== undefined && targetTime > value + 0.01) playFollowBridge(value, targetTime);
+      else if (playing) { Tone.Transport.stop(); Tone.Transport.cancel(0); cancelAnimationFrame(rafRef.current); }
+    } else if (playing) {
+      stopClock();
+      startClock();
     }
   };
 
