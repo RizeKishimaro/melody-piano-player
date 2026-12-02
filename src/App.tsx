@@ -198,7 +198,8 @@ function App() {
     const roomBus = new Tone.Gain(0.1).toDestination();
     const delayBus = new Tone.Gain(0.035).toDestination();
     const room = new Tone.Reverb({ decay: 3.4, preDelay: 0.03, wet: 1 });
-    const roomFilter = new Tone.Filter(3500, 'lowpass', 12);
+    // Tone.Filter requires a negative slope; -12 dB/oct gives a gentle, dark reverb roll-off.
+    const roomFilter = new Tone.Filter(3500, 'lowpass', -12);
     const delay = new Tone.FeedbackDelay({ delayTime: 0.28, feedback: 0.16, wet: 1 });
     // Keep the reverb return darker than the direct piano for a soft wooden-room bloom.
     room.connect(roomFilter);
