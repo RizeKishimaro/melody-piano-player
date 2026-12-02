@@ -209,6 +209,9 @@ function App() {
 
   const stopClock = useCallback(() => {
     cancelAnimationFrame(rafRef.current);
+    // The Web Audio clock continues when the browser throttles background-tab animation frames.
+    Tone.Transport.stop();
+    Tone.Transport.cancel(0);
     setPlaying(false);
   }, []);
 
@@ -314,32 +317,52 @@ function App() {
     startedAt.current = performance.now();
     offsetAtStart.current = positionRef.current;
     setPlaying(true);
-    void Tone.start();
+    void Tone.start().then(() => {
+      // Schedule the complete performance against the audio clock, not requestAnimationFrame.
+      // Browsers throttle RAF heavily in background tabs, but Web Audio scheduling keeps running.
+      Tone.Transport.stop();
+      Tone.Transport.cancel(0);
+      Tone.Transport.bpm.value = 120 * speed;
+      Tone.Transport.seconds = positionRef.current;
+      if (mode === 'score' || mode === 'tutorial') {
+        song.pedalEvents.forEach(event => {
+          if (event.time >= positionRef.current - 0.025) {
+            Tone.Transport.schedule(audioTime => {
+              if (event.value >= 0.5) piano.current?.pedalDown({ time: audioTime });
+              else piano.current?.pedalUp({ time: audioTime });
+            }, event.time);
+          }
+        });
+        song.notes.forEach(note => {
+          if (note.time >= positionRef.current - 0.025 && !playedNotesRef.current.has(note.id)) {
+            Tone.Transport.schedule(audioTime => {
+              playedNotesRef.current.add(note.id);
+              if (piano.current?.loaded) {
+                const noteNameForAudio = toneNoteName(note.midi);
+                piano.current.keyDown({ note: noteNameForAudio, time: audioTime, velocity: note.velocity });
+                piano.current.keyUp({ note: noteNameForAudio, time: audioTime + Math.max(0.08, note.duration) });
+              } else {
+                synth.current?.triggerAttackRelease(Tone.Frequency(note.midi, 'midi'), Math.max(0.08, note.duration), audioTime, Math.max(0.08, note.velocity));
+              }
+            }, note.time);
+          }
+        });
+      }
+      Tone.Transport.start();
+    });
     const tick = () => {
       const previous = positionRef.current;
       const next = offsetAtStart.current + ((performance.now() - startedAt.current) / 1000) * speed;
       const clamped = Math.min(song.duration, next);
+      // Audio events are scheduled on Tone.Transport above; this loop only paints UI state.
       if (mode === 'score' || mode === 'tutorial') {
         while (pedalIndexRef.current < song.pedalEvents.length && song.pedalEvents[pedalIndexRef.current].time <= clamped) {
           const pedal = song.pedalEvents[pedalIndexRef.current++];
-          if (pedal.time >= previous - 0.025) {
-            if (pedal.value >= 0.5) { piano.current?.pedalDown({ time: Tone.now() }); setSustainPedal(true); }
-            else { piano.current?.pedalUp({ time: Tone.now() }); setSustainPedal(false); }
-          }
+          if (pedal.time >= previous - 0.025) setSustainPedal(pedal.value >= 0.5);
         }
         while (playbackIndexRef.current < song.notes.length && song.notes[playbackIndexRef.current].time <= clamped) {
           const note = song.notes[playbackIndexRef.current++];
-          if (note.time >= previous - 0.025 && !playedNotesRef.current.has(note.id)) {
-            playedNotesRef.current.add(note.id);
-            if (piano.current?.loaded) {
-              const noteTime = Tone.now();
-              const noteNameForAudio = toneNoteName(note.midi);
-              piano.current.keyDown({ note: noteNameForAudio, time: noteTime, velocity: note.velocity });
-              piano.current.keyUp({ note: noteNameForAudio, time: noteTime + Math.max(0.08, note.duration) });
-            } else {
-              synth.current?.triggerAttackRelease(Tone.Frequency(note.midi, 'midi'), Math.max(0.08, note.duration), Tone.now(), Math.max(0.08, note.velocity));
-            }
-          }
+          if (note.time >= previous - 0.025) playedNotesRef.current.add(note.id);
         }
       }
       positionRef.current = clamped;
