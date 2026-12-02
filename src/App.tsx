@@ -105,6 +105,10 @@ function parseMidi(buffer: ArrayBuffer, fileName: string): Song {
   const allNotes: (NoteEvent & { trackId: string })[] = [];
   const pedalEvents: PedalEvent[] = [];
   const tracks: MidiTrackInfo[] = [];
+  // @tonejs/midi defaults an untouched instrument to program 0 (Acoustic Grand).
+  // Treat program 0 as explicit only when the file contains another non-zero program;
+  // otherwise rely on track labels and the melodic-track fallback below.
+  const hasProgramMetadata = midi.tracks.some(item => Number(item.instrument?.number ?? 0) !== 0);
   let id = 0;
   midi.tracks.forEach((track, trackIndex) => {
     const trackId = `track-${trackIndex}`;
@@ -114,8 +118,8 @@ function parseMidi(buffer: ArrayBuffer, fileName: string): Song {
     const family = String(instrument?.family || 'Other');
     const percussion = Boolean(instrument?.percussion) || track.channel === 9;
     const pianoKeyword = /\b(piano|keys?|keyboard|electric\s*piano|rhodes|clavinet)\b/i.test(name)
-      || /\b(piano|keys?|keyboard|electric\s*piano|rhodes|clavinet)\b/i.test(instrument?.name || '');
-    const gmPiano = (programNumber >= 0 && programNumber <= 7) || family.trim().toLowerCase() === 'piano';
+      || (hasProgramMetadata && /\b(piano|keys?|keyboard|electric\s*piano|rhodes|clavinet)\b/i.test(instrument?.name || ''));
+    const gmPiano = programNumber >= 0 && programNumber <= 7 && (programNumber > 0 || hasProgramMetadata);
     const isPiano = !percussion && (gmPiano || pianoKeyword);
     tracks.push({
       id: trackId, name, instrumentName: instrument?.name || (percussion ? 'Drum Kit' : family),
