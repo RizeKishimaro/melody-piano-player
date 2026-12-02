@@ -466,7 +466,7 @@ function App() {
       else drumNoise.current?.triggerAttackRelease('16n', audioTime, velocity * 0.72);
       return;
     }
-    const pitch = Tone.Frequency(note.midi, 'midi');
+    const pitch = toneNoteName(note.midi);
     const instrumentLabel = `${track?.family || ''} ${track?.instrumentName || ''}`;
     const isBass = /bass/i.test(instrumentLabel) || note.midi < 48;
     const voice = isBass ? bassSynth.current : /string|pad|choir|ensemble/i.test(instrumentLabel) ? padSynth.current : bandSynth.current;
@@ -815,7 +815,7 @@ function App() {
                   const prevWhite = visibleKeys.filter(n => !isBlack(n) && n < midi).length;
                   const active = pressed.has(midi) || tutorialMidi.has(midi);
                   const map = keyboardMap.get(midi);
-                  return <button key={midi} title={`${noteName(midi)} · ${map ? `${map.shifted ? 'Shift + ' : ''}${keyLabel(map.code)}` : 'No laptop mapping'}`} className={`piano-key black-key ${midi >= 48 && midi <= 83 ? 'core-key' : 'outer-key'} ${midi === 61 ? 'middle-c-sharp' : ''} ${active ? 'key-pressed' : ''} ${activeMidi.has(midi) ? 'key-target' : ''}`} style={{ left: `${(prevWhite / keyCount) * 100 - 0.62}%` }} onPointerDown={e => { e.preventDefault(); void pressNote(midi); }} onPointerUp={() => releaseNote(midi)} onPointerLeave={() => releaseNote(midi)}><span className="key-letter">{map ? `${map.shifted ? '⇧' : ''}${keyLabel(map.code)}` : ''}</span></button>;
+                  return <button key={midi} title={`${noteName(midi)} · ${map ? `${map.layer === 'shift' ? 'Shift + ' : ''}${keyLabel(map.code)}` : 'No laptop mapping'}`} className={`piano-key black-key ${midi >= 48 && midi <= 83 ? 'core-key' : 'outer-key'} ${midi === 61 ? 'middle-c-sharp' : ''} ${active ? 'key-pressed' : ''} ${activeMidi.has(midi) ? 'key-target' : ''}`} style={{ left: `${(prevWhite / keyCount) * 100 - 0.62}%` }} onPointerDown={e => { e.preventDefault(); void pressNote(midi); }} onPointerUp={() => releaseNote(midi)} onPointerLeave={() => releaseNote(midi)}><span className="key-letter">{map ? `${map.layer === 'shift' ? '⇧' : ''}${keyLabel(map.code)}` : ''}</span></button>;
                 })}
               </div>
             </div>
