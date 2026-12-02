@@ -11,7 +11,8 @@ import {
 
 type Mode = 'tutorial' | 'follow' | 'score' | 'free';
 type NoteEvent = { id: number; midi: number; name: string; time: number; duration: number; velocity: number; track: string };
-type Song = { name: string; duration: number; bpm: number; notes: NoteEvent[]; tracks: string[] };
+type PedalEvent = { time: number; value: number };
+type Song = { name: string; duration: number; bpm: number; notes: NoteEvent[]; tracks: string[]; pedalEvents: PedalEvent[] };
 type HitState = 'hit' | 'miss' | 'pending';
 
 const LOW = 21;
@@ -71,18 +72,21 @@ function visibleNotes(song: Song, position: number): NoteEvent[] {
 function parseMidi(buffer: ArrayBuffer, fileName: string): Song {
   const midi = new Midi(buffer);
   const notes: NoteEvent[] = [];
+  const pedalEvents: PedalEvent[] = [];
   let id = 0;
   const trackNames: string[] = [];
   midi.tracks.forEach((track, trackIndex) => {
     trackNames.push(track.name || `Track ${trackIndex + 1}`);
+    (track.controlChanges[64] ?? []).forEach(event => pedalEvents.push({ time: event.time, value: event.value }));
     track.notes.forEach(note => notes.push({
       id: id++, midi: note.midi, name: noteName(note.midi), time: note.time,
       duration: note.duration, velocity: note.velocity, track: track.name || `Track ${trackIndex + 1}`,
     }));
   });
   notes.sort((a, b) => a.time - b.time || a.midi - b.midi);
+  pedalEvents.sort((a, b) => a.time - b.time);
   const last = notes.reduce((end, note) => Math.max(end, note.time + note.duration), 0);
-  return { name: fileName.replace(/\.(mid|midi)$/i, ''), duration: Math.max(midi.duration, last), bpm: Math.round(midi.header.tempos[0]?.bpm ?? 120), notes, tracks: trackNames };
+  return { name: fileName.replace(/\.(mid|midi)$/i, ''), duration: Math.max(midi.duration, last), bpm: Math.round(midi.header.tempos[0]?.bpm ?? 120), notes, tracks: trackNames, pedalEvents };
 }
 
 function App() {
@@ -116,6 +120,7 @@ function App() {
   const playedNotesRef = useRef<Set<number>>(new Set());
   const playbackIndexRef = useRef(0);
   const judgementIndexRef = useRef(0);
+  const pedalIndexRef = useRef(0);
   const rafRef = useRef<number>(0);
   const noteGroup = useMemo(() => {
     if (!song) return [] as NoteEvent[][];
@@ -151,12 +156,12 @@ function App() {
     fallback.connect(delay);
     synth.current = fallback;
     const instrument = new Piano({
-      velocities: 5,
+      velocities: 8,
       minNote: LOW,
       maxNote: HIGH,
-      maxPolyphony: 48,
-      onLoadProgress: progress => setAudioStatus(`GRAND PIANO READY · ${Math.round(progress * 100)}% QUALITY`),
-      onPlayable: () => setAudioStatus('GRAND PIANO READY'),
+      maxPolyphony: 128,
+      onLoadProgress: progress => setAudioStatus(`SALAMANDER CONCERT · ${Math.round(progress * 100)}% LOADED`),
+      onPlayable: () => setAudioStatus('SALAMANDER CONCERT · 8 VELOCITY LAYERS'),
     }).toDestination();
     instrument.connect(room);
     instrument.connect(delay);
@@ -202,6 +207,8 @@ function App() {
     playedNotesRef.current.clear();
     playbackIndexRef.current = 0;
     judgementIndexRef.current = 0;
+    pedalIndexRef.current = 0;
+    piano.current?.pedalUp();
   }, [stopClock]);
 
   const loadFile = useCallback(async (file?: File) => {
@@ -290,6 +297,13 @@ function App() {
       const next = offsetAtStart.current + ((performance.now() - startedAt.current) / 1000) * speed;
       const clamped = Math.min(song.duration, next);
       if (mode === 'score' || mode === 'tutorial') {
+        while (pedalIndexRef.current < song.pedalEvents.length && song.pedalEvents[pedalIndexRef.current].time <= clamped) {
+          const pedal = song.pedalEvents[pedalIndexRef.current++];
+          if (pedal.time >= previous - 0.025) {
+            if (pedal.value >= 0.5) piano.current?.pedalDown({ time: Tone.now() });
+            else piano.current?.pedalUp({ time: Tone.now() });
+          }
+        }
         while (playbackIndexRef.current < song.notes.length && song.notes[playbackIndexRef.current].time <= clamped) {
           const note = song.notes[playbackIndexRef.current++];
           if (note.time >= previous - 0.025 && !playedNotesRef.current.has(note.id)) {
@@ -366,6 +380,10 @@ function App() {
     if (song) {
       playbackIndexRef.current = lowerBound(song.notes, value - 0.025);
       judgementIndexRef.current = lowerBound(song.notes, value - 0.25);
+      pedalIndexRef.current = song.pedalEvents.findIndex(event => event.time >= value);
+      if (pedalIndexRef.current < 0) pedalIndexRef.current = song.pedalEvents.length;
+      const pedalHeld = song.pedalEvents.slice(0, pedalIndexRef.current).reduce((held, event) => event.value >= 0.5, false);
+      if (pedalHeld) piano.current?.pedalDown(); else piano.current?.pedalUp();
     }
     if (mode === 'follow' && song) {
       const index = noteGroup.findIndex(group => group[0].time >= value);
