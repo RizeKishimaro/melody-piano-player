@@ -119,7 +119,8 @@ function parseMidi(buffer: ArrayBuffer, fileName: string): Song {
     const percussion = Boolean(instrument?.percussion) || track.channel === 9;
     const pianoKeyword = /\b(piano|keys?|keyboard|electric\s*piano|rhodes|clavinet)\b/i.test(name)
       || (hasProgramMetadata && /\b(piano|keys?|keyboard|electric\s*piano|rhodes|clavinet)\b/i.test(instrument?.name || ''));
-    const gmPiano = programNumber >= 0 && programNumber <= 7 && (programNumber > 0 || hasProgramMetadata);
+    const gmPiano = (programNumber >= 0 && programNumber <= 7 && (programNumber > 0 || hasProgramMetadata))
+      || (hasProgramMetadata && family.trim().toLowerCase() === 'piano');
     const isPiano = !percussion && (gmPiano || pianoKeyword);
     tracks.push({
       id: trackId, name, instrumentName: instrument?.name || (percussion ? 'Drum Kit' : family),
