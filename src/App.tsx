@@ -623,20 +623,6 @@ function App() {
             <span className="subtle-label">88-KEY INSTRUMENT</span>
           </div>
 
-          <section className="song-card">
-            <div className="song-art"><div className="art-orbit orbit-one" /><div className="art-orbit orbit-two" /><AudioLines size={38} strokeWidth={1.2} /></div>
-            <div className="song-info"><div className="eyebrow">NOW IN YOUR STUDIO</div><h2>{song?.name ?? 'No MIDI selected'}</h2><p>{song ? `${song.notes.length.toLocaleString()} notes · ${song.tracks.length || 1} tracks · ${song.bpm} BPM` : 'Bring a song to life. Load a MIDI file to get started.'}</p><div className="song-tags"><span><FileAudio size={12} /> MIDI FILE</span><span><AudioLines size={12} /> 88-KEY RANGE</span></div></div>
-            <div className="song-actions"><span className="file-hint">{song ? "MIDI READY" : "IMPORT FROM LEFT PANEL"}</span></div>
-          </section>
-
-          <div className="section-title-row"><div><div className="eyebrow">CHOOSE YOUR EXPERIENCE</div><h2>Practice mode</h2></div><span className="subtle-label">SELECT A MODE</span></div>
-          <div className="mode-grid">
-            <button className={`mode-card ${mode === 'tutorial' ? 'mode-active' : ''}`} onClick={() => changeMode('tutorial')}><div className="mode-icon green"><GraduationCap size={19} /></div><div className="mode-copy"><strong>Tutorial Mode</strong><span>Listen and watch the piano play the whole song.</span></div><span className="mode-check">{mode === 'tutorial' ? '✓' : '01'}</span></button>
-            <button className={`mode-card ${mode === 'follow' ? 'mode-active' : ''}`} onClick={() => changeMode('follow')}><div className="mode-icon purple"><Headphones size={19} /></div><div className="mode-copy"><strong>Follow Along</strong><span>Wait for your notes. Play at your own pace.</span></div><span className="mode-check">{mode === 'follow' ? '✓' : '02'}</span></button>
-            <button className={`mode-card ${mode === 'score' ? 'mode-active' : ''}`} onClick={() => changeMode('score')}><div className="mode-icon orange"><Target size={19} /></div><div className="mode-copy"><strong>Score Challenge</strong><span>Keep up with the song and hit every note.</span></div><span className="mode-check">{mode === 'score' ? '✓' : '03'}</span></button>
-            <button className={`mode-card ${mode === 'free' ? 'mode-active' : ''}`} onClick={() => changeMode('free')}><div className="mode-icon green"><Sparkles size={19} /></div><div className="mode-copy"><strong>Free Play</strong><span>No pressure. Explore the full piano.</span></div><span className="mode-check">{mode === 'free' ? '✓' : '04'}</span></button>
-          </div>
-
           <div className="section-title-row performance-heading"><div><div className="eyebrow">LIVE PERFORMANCE</div><h2>Falling notes</h2></div><div className="performance-tools"><span className="status-chip"><span className={playing ? 'live-dot' : 'idle-dot'} /> {playing ? 'PLAYING' : 'READY'}</span><button className="icon-button" onClick={() => setShowTracks(v => !v)} title="Track information"><Settings2 size={16} /></button></div></div>
 
           <section className="piano-panel">
