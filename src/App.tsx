@@ -4,12 +4,12 @@ import { Piano } from 'd-piano';
 import * as Tone from 'tone';
 import {
   AudioLines, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, Clock3,
-  FileAudio, FileMusic, Gauge, Headphones, Keyboard, Music2, Pause, Play,
+  FileAudio, FileMusic, Gauge, GraduationCap, Headphones, Keyboard, Music2, Pause, Play,
   Plus, RotateCcw, Settings2, SkipBack, SkipForward, Sparkles, Target,
   Upload, Volume2, VolumeX, X,
 } from 'lucide-react';
 
-type Mode = 'follow' | 'score' | 'free';
+type Mode = 'tutorial' | 'follow' | 'score' | 'free';
 type NoteEvent = { id: number; midi: number; name: string; time: number; duration: number; velocity: number; track: string };
 type Song = { name: string; duration: number; bpm: number; notes: NoteEvent[]; tracks: string[] };
 type HitState = 'hit' | 'miss' | 'pending';
@@ -268,7 +268,7 @@ function App() {
       const previous = positionRef.current;
       const next = offsetAtStart.current + ((performance.now() - startedAt.current) / 1000) * speed;
       const clamped = Math.min(song.duration, next);
-      if (mode === 'score') {
+      if (mode === 'score' || mode === 'tutorial') {
         while (playbackIndexRef.current < song.notes.length && song.notes[playbackIndexRef.current].time <= clamped) {
           const note = song.notes[playbackIndexRef.current++];
           if (note.time >= previous - 0.025 && !playedNotesRef.current.has(note.id)) {
@@ -360,7 +360,7 @@ function App() {
     setHits({});
     hitsRef.current = {};
     playedNotesRef.current.clear();
-    setMessage(next === 'follow' ? 'Play each highlighted note to continue' : next === 'score' ? 'Play along with the timeline and earn your score' : 'Free play — explore the keyboard');
+    setMessage(next === 'tutorial' ? 'Watch and listen as the piano performs the complete MIDI piece' : next === 'follow' ? 'Play each highlighted note to continue' : next === 'score' ? 'Play along with the timeline and earn your score' : 'Free play — explore the keyboard');
     if (next === 'follow') { setGuideIndex(0); guideIndexRef.current = 0; seek(0); }
   };
 
@@ -373,6 +373,7 @@ function App() {
   const progress = song ? Math.min(100, (position / Math.max(song.duration, 1)) * 100) : 0;
   const activeGroupIds = new Set(currentGroup.map(note => note.id));
   const activeMidi = new Set(currentGroup.map(note => note.midi));
+  const tutorialMidi = useMemo(() => mode === 'tutorial' ? new Set(currentNotes.filter(note => note.time <= position && note.time + note.duration > position).map(note => note.midi)) : new Set<number>(), [mode, currentNotes, position]);
 
   return (
     <main className="app-shell">
@@ -392,6 +393,7 @@ function App() {
           <button className="side-item" onClick={() => fileInput.current?.click()}><FileMusic size={17} /> MIDI Library <span className="side-plus"><Plus size={15} /></span></button>
           <div className="side-divider" />
           <div className="side-label">PRACTICE MODES</div>
+          <button className={`side-item ${mode === 'tutorial' ? 'selected' : ''}`} onClick={() => changeMode('tutorial')}><GraduationCap size={17} /> Tutorial Mode</button>
           <button className={`side-item ${mode === 'follow' ? 'selected' : ''}`} onClick={() => changeMode('follow')}><Headphones size={17} /> Follow Along</button>
           <button className={`side-item ${mode === 'score' ? 'selected' : ''}`} onClick={() => changeMode('score')}><Target size={17} /> Score Challenge</button>
           <button className={`side-item ${mode === 'free' ? 'selected' : ''}`} onClick={() => changeMode('free')}><Sparkles size={17} /> Free Play</button>
@@ -415,6 +417,7 @@ function App() {
 
           <div className="section-title-row"><div><div className="eyebrow">CHOOSE YOUR EXPERIENCE</div><h2>Practice mode</h2></div><span className="subtle-label">SELECT A MODE</span></div>
           <div className="mode-grid">
+            <button className={`mode-card ${mode === 'tutorial' ? 'mode-active' : ''}`} onClick={() => changeMode('tutorial')}><div className="mode-icon green"><GraduationCap size={19} /></div><div className="mode-copy"><strong>Tutorial Mode</strong><span>Listen and watch the piano play the whole song.</span></div><span className="mode-check">{mode === 'tutorial' ? '✓' : '01'}</span></button>
             <button className={`mode-card ${mode === 'follow' ? 'mode-active' : ''}`} onClick={() => changeMode('follow')}><div className="mode-icon purple"><Headphones size={19} /></div><div className="mode-copy"><strong>Follow Along</strong><span>Wait for your notes. Play at your own pace.</span></div><span className="mode-check">{mode === 'follow' ? '✓' : '01'}</span></button>
             <button className={`mode-card ${mode === 'score' ? 'mode-active' : ''}`} onClick={() => changeMode('score')}><div className="mode-icon orange"><Target size={19} /></div><div className="mode-copy"><strong>Score Challenge</strong><span>Keep up with the song and hit every note.</span></div><span className="mode-check">{mode === 'score' ? '✓' : '02'}</span></button>
             <button className={`mode-card ${mode === 'free' ? 'mode-active' : ''}`} onClick={() => changeMode('free')}><div className="mode-icon green"><Sparkles size={19} /></div><div className="mode-copy"><strong>Free Play</strong><span>No pressure. Explore the full piano.</span></div><span className="mode-check">{mode === 'free' ? '✓' : '03'}</span></button>
@@ -438,10 +441,11 @@ function App() {
                     const y = 90 - ((note.time - position) / 5.5) * 90;
                     const height = Math.max(2, (note.duration / 5.5) * 90);
                     const hit = hits[note.id];
-                    const isTarget = mode === 'follow' && activeGroupIds.has(note.id);
+                    const isTarget = (mode === 'follow' && activeGroupIds.has(note.id)) || (mode === 'tutorial' && tutorialMidi.has(note.midi) && note.time <= position && note.time + note.duration > position);
                     return <div key={note.id} className={`fall-note ${isBlack(note.midi) ? 'black-note' : ''} ${isTarget ? 'target-note' : ''} ${hit === 'hit' ? 'hit-note' : ''} ${hit === 'miss' ? 'miss-note' : ''}`} style={{ left: `${x}%`, top: `${y}%`, width: `${100 / (HIGH - LOW + 1) * 1.35}%`, height: `${Math.min(height, 100)}%` }} title={`${note.name} · ${note.track}`}><span>{note.name}</span></div>;
                   })}
                   {mode === 'follow' && currentGroup.length > 0 && <div className="wait-line"><span>PLAY THIS NOTE</span></div>}
+                  {mode === 'tutorial' && <div className="wait-line"><span>WATCH & LISTEN · AUTO PLAY</span></div>}
                   {!song && <div className="empty-roll"><div className="empty-roll-icon"><FileMusic size={23} /></div><strong>Your piano roll is waiting</strong><span>Upload a MIDI file to see every note mapped to the keyboard.</span><button className="text-button" onClick={() => fileInput.current?.click()}>Choose a MIDI file <ChevronRight size={14} /></button></div>}
                   <div className="playhead" />
                 </div>
@@ -451,13 +455,13 @@ function App() {
               <div className="piano-range"><button onClick={() => setOctave(v => Math.max(2, v - 1))}><ChevronLeft size={14} /></button><span>RANGE {noteName(visibleKeys[0])} — {noteName(visibleKeys[visibleKeys.length - 1])}</span><button onClick={() => setOctave(v => Math.min(8, v + 1))}><ChevronRight size={14} /></button></div>
               <div className="keys">
                 {visibleKeys.filter(n => !isBlack(n)).map(midi => {
-                  const active = pressed.has(midi);
+                  const active = pressed.has(midi) || tutorialMidi.has(midi);
                   const map = keyboardMap.get(midi);
                   return <button key={midi} className={`piano-key white-key ${active ? 'key-pressed' : ''} ${activeMidi.has(midi) ? 'key-target' : ''}`} style={{ width: `${100 / keyCount}%` }} onPointerDown={e => { e.preventDefault(); void pressNote(midi); }} onPointerUp={() => releaseNote(midi)} onPointerLeave={() => releaseNote(midi)}><span className="key-note">{noteName(midi)}</span><span className="key-letter">{map ? `${map.shifted ? '⇧ ' : ''}${keyLabel(map.code)}` : ''}</span></button>;
                 })}
                 {visibleKeys.filter(n => isBlack(n)).map(midi => {
                   const prevWhite = visibleKeys.filter(n => !isBlack(n) && n < midi).length;
-                  const active = pressed.has(midi);
+                  const active = pressed.has(midi) || tutorialMidi.has(midi);
                   const map = keyboardMap.get(midi);
                   return <button key={midi} className={`piano-key black-key ${active ? 'key-pressed' : ''} ${activeMidi.has(midi) ? 'key-target' : ''}`} style={{ left: `${(prevWhite / keyCount) * 100 - 1.25}%` }} onPointerDown={e => { e.preventDefault(); void pressNote(midi); }} onPointerUp={() => releaseNote(midi)} onPointerLeave={() => releaseNote(midi)}><span className="key-letter">{map ? `${map.shifted ? '⇧' : ''}${keyLabel(map.code)}` : ''}</span></button>;
                 })}
