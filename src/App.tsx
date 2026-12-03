@@ -244,7 +244,7 @@ function App() {
   const [hits, setHits] = useState<Record<number, HitState>>({});
   const [pressed, setPressed] = useState<Set<number>>(new Set());
   const [showMap, setShowMap] = useState(false);
-  const [keyboardLayout, setKeyboardLayout] = useState<KeyboardLayout>('full');
+  const [keyboardLayout, setKeyboardLayout] = useState<KeyboardLayout>('roblox');
   const [focusMode, setFocusMode] = useState(false);
   const appShellRef = useRef<HTMLElement>(null);
   const [muted, setMuted] = useState(false);
