@@ -124,3 +124,21 @@
 .sample-ready{color:#82d9ae}
 .sample-fallback{color:#e5a879}
 @keyframes sample-spin{to{transform:rotate(360deg)}}
+
+
+/* Immersive piano mode: maximize the falling-note lanes and keep only the instrument visible. */
+.app-shell.focus-mode{position:fixed;inset:0;z-index:1000;width:100vw;height:100vh;min-height:0;overflow:hidden;background:#090b10}
+.focus-mode .topbar,.focus-mode .sidebar,.focus-mode .page-heading,.focus-mode .stats-row,.focus-mode .settings-panel,.focus-mode .track-mixer,.focus-mode .keymap-panel,.focus-mode footer{display:none!important}
+.focus-mode .workspace{display:block;width:100%;height:100%;max-width:none}
+.focus-mode .main-content{width:100%;height:100%;max-width:none;margin:0;padding:12px 18px;display:flex;flex-direction:column;min-height:0}
+.focus-mode .performance-heading{flex:none;margin:0 0 8px;align-items:center}
+.focus-mode .performance-heading h2{font-size:14px}
+.focus-mode .piano-panel{flex:1;min-height:0;display:flex;flex-direction:column;border-radius:10px}
+.focus-mode .panel-toolbar{flex:none}
+.focus-mode .roll-wrap{flex:1;min-height:0;height:auto;padding:10px 14px}
+.focus-mode .roll-grid,.focus-mode .roll-canvas{height:100%;min-height:0}
+.focus-mode .piano-keyboard{flex:none;padding:10px 14px 12px}
+.focus-mode .keys{height:clamp(100px,17vh,190px)}
+.focus-mode .player-controls{flex:none;min-height:66px}
+.focus-mode .focus-toggle{color:#d9ceff;border-color:#7564b5;background:#29223e}
+@media(max-width:760px){.focus-mode .main-content{padding:7px}.focus-mode .performance-heading{margin-bottom:5px}.focus-mode .roll-wrap{padding:6px}.focus-mode .piano-keyboard{padding:7px}.focus-mode .keys{height:115px}.focus-mode .panel-toolbar{height:auto;min-height:48px}.focus-mode .panel-controls{gap:4px}.focus-mode .player-controls{min-height:58px}}
