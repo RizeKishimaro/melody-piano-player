@@ -6,7 +6,7 @@ import {
   AudioLines, ChevronDown, ChevronRight, CircleHelp, Clock3,
   FileMusic, Gauge, GraduationCap, Headphones, Keyboard, Music2, Pause, Play,
   Plus, RotateCcw, Settings2, SkipBack, SkipForward, Sparkles, Target,
-  Volume2, VolumeX, X,
+  Volume2, VolumeX, X, Maximize2, Minimize2,
 } from 'lucide-react';
 
 type Mode = 'tutorial' | 'follow' | 'score' | 'free';
@@ -200,6 +200,8 @@ function App() {
   const [pressed, setPressed] = useState<Set<number>>(new Set());
   const [activeKeyLayer, setActiveKeyLayer] = useState<'shift' | 'alt' | null>(null);
   const [showMap, setShowMap] = useState(false);
+  const [focusMode, setFocusMode] = useState(false);
+  const appShellRef = useRef<HTMLElement>(null);
   const [muted, setMuted] = useState(false);
   const [echoEnabled, setEchoEnabled] = useState(true);
   const [sustainPedal, setSustainPedal] = useState(false);
@@ -266,6 +268,34 @@ function App() {
     return groups;
   }, [song]);
   const currentGroup = noteGroup[guideIndex] ?? [];
+  const toggleFocusMode = useCallback(async () => {
+    if (focusMode) {
+      if (document.fullscreenElement) await document.exitFullscreen().catch(() => undefined);
+      setFocusMode(false);
+      return;
+    }
+    try {
+      await appShellRef.current?.requestFullscreen();
+      setFocusMode(true);
+    } catch {
+      // Keep a CSS-only focus view available when browser fullscreen is denied.
+      setFocusMode(true);
+    }
+  }, [focusMode]);
+
+  useEffect(() => {
+    const syncFullscreen = () => setFocusMode(Boolean(document.fullscreenElement));
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && focusMode && !document.fullscreenElement) setFocusMode(false);
+    };
+    document.addEventListener('fullscreenchange', syncFullscreen);
+    window.addEventListener('keydown', handleEscape);
+    return () => {
+      document.removeEventListener('fullscreenchange', syncFullscreen);
+      window.removeEventListener('keydown', handleEscape);
+    };
+  }, [focusMode]);
+
   const totalHits = Object.values(hits).filter(v => v === 'hit').length;
   const totalMisses = Object.values(hits).filter(v => v === 'miss').length;
   const judgedCount = totalHits + totalMisses;
@@ -931,7 +961,7 @@ function App() {
   const tutorialMidi = useMemo(() => mode === 'tutorial' ? new Set(currentNotes.filter(note => note.time <= position && note.time + note.duration > position).map(note => note.midi)) : new Set<number>(), [mode, currentNotes, position]);
 
   return (
-    <main className="app-shell">
+    <main ref={appShellRef} className={`app-shell ${focusMode ? 'focus-mode' : ''}`}>
       <header className="topbar">
         <div className="brand"><div className="brand-mark"><AudioLines size={21} /></div><span>melody<span className="brand-dot">.</span></span><span className="brand-tag">PIANO STUDIO</span></div>
         <div className="topbar-right">
@@ -966,7 +996,7 @@ function App() {
             <span className="subtle-label">88-KEY INSTRUMENT</span>
           </div>
 
-          <div className="section-title-row performance-heading"><div><div className="eyebrow">LIVE PERFORMANCE</div><h2>Falling notes</h2></div><div className="performance-tools"><span className="status-chip"><span className={playing ? 'live-dot' : 'idle-dot'} /> {playing ? 'PLAYING' : 'READY'}</span><button className="icon-button" onClick={() => setShowTracks(v => !v)} title="Open track / instrument mixer"><Settings2 size={16} /></button></div></div>
+          <div className="section-title-row performance-heading"><div><div className="eyebrow">LIVE PERFORMANCE</div><h2>Falling notes</h2></div><div className="performance-tools"><span className="status-chip"><span className={playing ? 'live-dot' : 'idle-dot'} /> {playing ? 'PLAYING' : 'READY'}</span><button className="icon-button" onClick={() => setShowTracks(v => !v)} title="Open track / instrument mixer"><Settings2 size={16} /></button><button className="icon-button focus-toggle" onClick={() => void toggleFocusMode()} title={focusMode ? 'Exit piano focus mode' : 'Enter piano focus mode'} aria-label={focusMode ? 'Exit piano focus mode' : 'Enter piano focus mode'}>{focusMode ? <Minimize2 size={17} /> : <Maximize2 size={17} />}</button></div></div>
 
           <section className="piano-panel">
             <div className="panel-toolbar">
