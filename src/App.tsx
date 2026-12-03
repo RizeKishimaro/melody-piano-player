@@ -198,6 +198,7 @@ function App() {
   const [guideIndex, setGuideIndex] = useState(0);
   const [hits, setHits] = useState<Record<number, HitState>>({});
   const [pressed, setPressed] = useState<Set<number>>(new Set());
+  const [activeKeyLayer, setActiveKeyLayer] = useState<'shift' | 'alt' | null>(null);
   const [showMap, setShowMap] = useState(false);
   const [muted, setMuted] = useState(false);
   const [echoEnabled, setEchoEnabled] = useState(true);
@@ -271,7 +272,12 @@ function App() {
   const accuracy = judgedCount ? Math.round(totalHits / judgedCount * 100) : 100;
   const currentNotes = useMemo(() => song ? visibleNotes(song, position) : [], [song, position]);
   // Render the complete 88-key piano at once: MIDI note 21 (A0) through 108 (C8).
-  const visibleKeys = Array.from({ length: HIGH - LOW + 1 }, (_, i) => LOW + i);
+  const allPianoKeys = Array.from({ length: HIGH - LOW + 1 }, (_, i) => LOW + i);
+  const visibleKeys = activeKeyLayer === 'shift'
+    ? allPianoKeys.filter(n => n >= 47 && n <= 72)
+    : activeKeyLayer === 'alt'
+      ? allPianoKeys.filter(n => n >= 73 && n <= 98)
+      : allPianoKeys;
   const keyCount = visibleKeys.filter(n => !isBlack(n)).length;
 
   useEffect(() => {
@@ -844,6 +850,8 @@ function App() {
 
   useEffect(() => {
     const down = (event: KeyboardEvent) => {
+      if (event.code === 'ShiftLeft' || event.code === 'ShiftRight') { setActiveKeyLayer(event.altKey ? 'alt' : 'shift'); return; }
+      if (event.code === 'AltLeft' || event.code === 'AltRight') { setActiveKeyLayer('alt'); return; }
       if (event.repeat || event.metaKey) return;
       if (event.target instanceof HTMLElement && ['INPUT', 'TEXTAREA', 'SELECT'].includes(event.target.tagName)) return;
       if (event.code === 'Space' && !event.ctrlKey && !event.altKey && !event.shiftKey) { event.preventDefault(); togglePlayback(); return; }
@@ -854,12 +862,15 @@ function App() {
       if (midi !== undefined) { event.preventDefault(); pressedCodesRef.current.set(event.code, midi); void pressNote(midi); }
     };
     const up = (event: KeyboardEvent) => {
+      if (event.code === 'ShiftLeft' || event.code === 'ShiftRight' || event.code === 'AltLeft' || event.code === 'AltRight') {
+        setActiveKeyLayer(event.altKey ? 'alt' : event.shiftKey ? 'shift' : null);
+      }
       const midi = pressedCodesRef.current.get(event.code);
       if (midi !== undefined) { releaseNote(midi); pressedCodesRef.current.delete(event.code); }
     };
     window.addEventListener('keydown', down);
     window.addEventListener('keyup', up);
-    const blur = () => { heldRef.current.clear(); pressedCodesRef.current.clear(); setPressed(new Set()); };
+    const blur = () => { heldRef.current.clear(); pressedCodesRef.current.clear(); setPressed(new Set()); setActiveKeyLayer(null); };
     window.addEventListener('blur', blur);
     return () => { window.removeEventListener('keydown', down); window.removeEventListener('keyup', up); window.removeEventListener('blur', blur); };
   }, [togglePlayback, stopClock, pressNote, releaseNote]);
@@ -991,7 +1002,7 @@ function App() {
               </div>
             </div>
             <div className="piano-keyboard">
-              <div className="piano-range"><span>FULL 88-KEY PIANO · A0 — C8</span><span className="core-range-rail"><i /> CORE RANGE · C3–B5 <b>·</b> MIDDLE C = C4</span></div>
+              <div className="piano-range"><span>{activeKeyLayer === 'shift' ? 'SHIFT LAYER · B1 — C5' : activeKeyLayer === 'alt' ? 'ALT LAYER · C♯5 — D7' : 'FULL 88-KEY PIANO · A0 — C8'}</span><span className="core-range-rail"><i /> {activeKeyLayer ? `${activeKeyLayer.toUpperCase()} KEYS · RELEASE TO RESTORE` : 'CORE RANGE · C3–B5 · MIDDLE C = C4'}</span></div>
               <div className="keys">
                 {visibleKeys.filter(n => !isBlack(n)).map(midi => {
                   const active = pressed.has(midi) || tutorialMidi.has(midi);
