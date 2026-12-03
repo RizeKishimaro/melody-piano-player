@@ -107,6 +107,36 @@ function lowerBound(notes: NoteEvent[], time: number): number {
   return low;
 }
 
+type Difficulty = 'easy' | 'normal' | 'hard';
+
+function simplifyNoteSet(notes: NoteEvent[], tracks: MidiTrackInfo[], difficulty: Difficulty): NoteEvent[] {
+  if (difficulty === 'hard') return notes;
+  const limit = difficulty === 'easy' ? 3 : 5;
+  const percussionTracks = new Set(tracks.filter(track => track.percussion).map(track => track.id));
+  const byTrack = new Map<string, NoteEvent[]>();
+  notes.forEach(note => { const group = byTrack.get(note.trackId) ?? []; group.push(note); byTrack.set(note.trackId, group); });
+  const kept = new Set<number>();
+  byTrack.forEach((trackNotes, trackId) => {
+    if (percussionTracks.has(trackId)) { trackNotes.forEach(note => kept.add(note.id)); return; }
+    trackNotes.sort((a, b) => a.time - b.time || a.midi - b.midi);
+    let cluster: NoteEvent[] = [];
+    const flush = () => {
+      if (!cluster.length) return;
+      if (cluster.length <= limit) cluster.forEach(note => kept.add(note.id));
+      else {
+        const ranked = [...cluster].sort((a, b) => (b.velocity * 0.55 + Math.min(b.duration, 2) * 0.12 + b.midi / 127 * 0.08) - (a.velocity * 0.55 + Math.min(a.duration, 2) * 0.12 + a.midi / 127 * 0.08));
+        const chosen = new Set<number>([cluster[0].id, cluster[cluster.length - 1].id]);
+        for (const note of ranked) { if (chosen.size >= limit) break; chosen.add(note.id); }
+        chosen.forEach(id => kept.add(id));
+      }
+      cluster = [];
+    };
+    trackNotes.forEach(note => { if (cluster.length && note.time - cluster[0].time > 0.04) flush(); cluster.push(note); });
+    flush();
+  });
+  return notes.filter(note => kept.has(note.id));
+}
+
 function visibleNotes(song: Song, position: number): NoteEvent[] {
   const start = lowerBound(song.notes, position - 0.4);
   let end = start;
@@ -193,6 +223,7 @@ function parseMidi(buffer: ArrayBuffer, fileName: string): Song {
 function App() {
   const [song, setSong] = useState<Song | null>(null);
   const [mode, setMode] = useState<Mode>('follow');
+  const [difficulty, setDifficulty] = useState<Difficulty>('normal');
   const [playing, setPlaying] = useState(false);
   const [position, setPosition] = useState(0);
   const [guideIndex, setGuideIndex] = useState(0);
@@ -257,16 +288,18 @@ function App() {
   const judgementIndexRef = useRef(0);
   const pedalIndexRef = useRef(0);
   const rafRef = useRef<number>(0);
+  const practiceNotes = useMemo(() => song ? simplifyNoteSet(song.notes, song.tracks, difficulty) : [], [song, difficulty]);
+  const practiceAllNotes = useMemo(() => song ? simplifyNoteSet(song.allNotes, song.tracks, difficulty) : [], [song, difficulty]);
   const noteGroup = useMemo(() => {
     if (!song) return [] as NoteEvent[][];
     const groups: NoteEvent[][] = [];
-    song.notes.forEach(note => {
+    practiceNotes.forEach(note => {
       const lastGroup = groups[groups.length - 1];
       if (lastGroup && Math.abs(lastGroup[0].time - note.time) < 0.035) lastGroup.push(note);
       else groups.push([note]);
     });
     return groups;
-  }, [song]);
+  }, [practiceNotes]);
   const currentGroup = noteGroup[guideIndex] ?? [];
   const toggleFocusMode = useCallback(async () => {
     if (focusMode) {
@@ -300,7 +333,7 @@ function App() {
   const totalMisses = Object.values(hits).filter(v => v === 'miss').length;
   const judgedCount = totalHits + totalMisses;
   const accuracy = judgedCount ? Math.round(totalHits / judgedCount * 100) : 100;
-  const currentNotes = useMemo(() => song ? visibleNotes(song, position) : [], [song, position]);
+  const currentNotes = useMemo(() => song ? visibleNotes({ ...song, notes: practiceNotes }, position) : [], [song, practiceNotes, position]);
   // Render the complete 88-key piano at once: MIDI note 21 (A0) through 108 (C8).
   const visibleKeys = Array.from({ length: HIGH - LOW + 1 }, (_, i) => LOW + i);
   const keyCount = visibleKeys.filter(n => !isBlack(n)).length;
@@ -768,10 +801,10 @@ function App() {
         setMessage('Try the highlighted note');
       }
     } else {
-      const candidates = song.notes.filter(note => hitsRef.current[note.id] === undefined && Math.abs(note.time - positionRef.current) <= 0.24 && note.midi === midi);
+      const candidates = practiceNotes.filter(note => hitsRef.current[note.id] === undefined && Math.abs(note.time - positionRef.current) <= 0.24 && note.midi === midi);
       if (candidates.length) markHit(candidates[0].id, 'hit');
     }
-  }, [song, mode, noteGroup, playSound, markHit, stopClock, playFollowBridge]);
+  }, [song, practiceNotes, mode, noteGroup, playSound, markHit, stopClock, playFollowBridge]);
 
   const releaseNote = useCallback((midi: number) => {
     piano.current?.keyUp({ note: toneNoteName(midi) });
@@ -793,7 +826,7 @@ function App() {
       Tone.Transport.bpm.value = 120 * speed;
       Tone.Transport.seconds = positionRef.current;
       if (mode === 'score' || mode === 'tutorial') {
-        song.allNotes.forEach(note => {
+        practiceAllNotes.forEach(note => {
           const trackRole = trackRoles[note.trackId] ?? song.tracks.find(track => track.id === note.trackId)?.defaultRole;
           if (trackRole === 'band' && note.time >= positionRef.current - 0.025) {
             Tone.Transport.schedule(audioTime => playBackingNote(note, audioTime), note.time);
@@ -807,7 +840,7 @@ function App() {
             }, event.time);
           }
         });
-        song.notes.forEach(note => {
+        practiceNotes.forEach(note => {
           if (note.time >= positionRef.current - 0.025 && !playedNotesRef.current.has(note.id)) {
             Tone.Transport.schedule(audioTime => {
               playedNotesRef.current.add(note.id);
@@ -834,16 +867,16 @@ function App() {
           const pedal = song.pedalEvents[pedalIndexRef.current++];
           if (pedal.time >= previous - 0.025) setSustainPedal(pedal.value >= 0.5);
         }
-        while (playbackIndexRef.current < song.notes.length && song.notes[playbackIndexRef.current].time <= clamped) {
-          const note = song.notes[playbackIndexRef.current++];
+        while (playbackIndexRef.current < practiceNotes.length && practiceNotes[playbackIndexRef.current].time <= clamped) {
+          const note = practiceNotes[playbackIndexRef.current++];
           if (note.time >= previous - 0.025) playedNotesRef.current.add(note.id);
         }
       }
       positionRef.current = clamped;
       setPosition(clamped);
       if (mode === 'score') {
-        while (judgementIndexRef.current < song.notes.length && clamped > song.notes[judgementIndexRef.current].time + 0.25) {
-          const note = song.notes[judgementIndexRef.current++];
+        while (judgementIndexRef.current < practiceNotes.length && clamped > practiceNotes[judgementIndexRef.current].time + 0.25) {
+          const note = practiceNotes[judgementIndexRef.current++];
           if (hitsRef.current[note.id] === undefined) markHit(note.id, 'miss');
         }
       }
@@ -851,7 +884,7 @@ function App() {
       rafRef.current = requestAnimationFrame(tick);
     };
     rafRef.current = requestAnimationFrame(tick);
-  }, [song, mode, speed, markHit, stopClock, shapeVelocity, trackRoles, playBackingNote, autoPedal]);
+  }, [song, practiceNotes, practiceAllNotes, mode, speed, markHit, stopClock, shapeVelocity, trackRoles, playBackingNote, autoPedal]);
 
   const togglePlayback = useCallback(() => {
     if (!song) return;
@@ -907,8 +940,8 @@ function App() {
     setPosition(value);
     playedNotesRef.current.clear();
     if (song) {
-      playbackIndexRef.current = lowerBound(song.notes, value - 0.025);
-      judgementIndexRef.current = lowerBound(song.notes, value - 0.25);
+      playbackIndexRef.current = lowerBound(practiceNotes, value - 0.025);
+      judgementIndexRef.current = lowerBound(practiceNotes, value - 0.25);
       pedalIndexRef.current = song.pedalEvents.findIndex(event => event.time >= value);
       if (pedalIndexRef.current < 0) pedalIndexRef.current = song.pedalEvents.length;
       if (autoPedal) {
@@ -992,6 +1025,7 @@ function App() {
             <span className="subtle-label">88-KEY INSTRUMENT</span>
           </div>
 
+          <div className="difficulty-control" role="group" aria-label="Arrangement difficulty"><span>NOTE DENSITY</span>{(['easy', 'normal', 'hard'] as Difficulty[]).map(level => <button key={level} className={difficulty === level ? 'difficulty-active' : ''} onClick={() => { if (difficulty === level) return; stopClock(); setDifficulty(level); resetSession(); setMessage(level.toUpperCase() + " arrangement · simplified notes, original timing"); }}>{level.toUpperCase()}</button>)}</div>
           <div className="section-title-row performance-heading"><div><div className="eyebrow">LIVE PERFORMANCE</div><h2>Falling notes</h2></div><div className="performance-tools"><span className="status-chip"><span className={playing ? 'live-dot' : 'idle-dot'} /> {playing ? 'PLAYING' : 'READY'}</span><button className="icon-button" onClick={() => setShowTracks(v => !v)} title="Open track / instrument mixer"><Settings2 size={16} /></button><button className="icon-button focus-toggle" onClick={() => void toggleFocusMode()} title={focusMode ? 'Exit piano focus mode' : 'Enter piano focus mode'} aria-label={focusMode ? 'Exit piano focus mode' : 'Enter piano focus mode'}>{focusMode ? <Minimize2 size={17} /> : <Maximize2 size={17} />}</button></div></div>
 
           <section className="piano-panel">
