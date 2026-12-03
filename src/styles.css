@@ -156,3 +156,8 @@
 .recording-status{margin:7px 0 0;color:#929bad;font:600 10px 'DM Mono',monospace;letter-spacing:.3px;text-align:right}
 .recording-status.is-recording{color:#ff8585}
 @keyframes recording-pulse{50%{box-shadow:0 0 0 4px #e65a6422}}
+
+.record-button{height:34px;min-width:94px;padding:0 11px;display:inline-flex;align-items:center;justify-content:center;gap:7px;border:1px solid #8e3d4a;border-radius:7px;background:#351820;color:#ff9aa5;font:700 9px 'DM Mono',monospace;letter-spacing:.65px;white-space:nowrap}
+.record-button:hover{background:#48202a;border-color:#d65c6b;color:#fff}
+.record-button.recording-active{background:#a83243;border-color:#ff7788;color:#fff;animation:recording-pulse 1.2s ease-in-out infinite}
+@media(max-width:760px){.record-button{height:31px;min-width:82px;padding:0 7px;font-size:8px;gap:5px}}
