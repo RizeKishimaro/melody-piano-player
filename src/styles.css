@@ -142,3 +142,12 @@
 .focus-mode .player-controls{flex:none;min-height:66px}
 .focus-mode .focus-toggle{color:#d9ceff;border-color:#7564b5;background:#29223e}
 @media(max-width:760px){.focus-mode .main-content{padding:7px}.focus-mode .performance-heading{margin-bottom:5px}.focus-mode .roll-wrap{padding:6px}.focus-mode .piano-keyboard{padding:7px}.focus-mode .keys{height:115px}.focus-mode .panel-toolbar{height:auto;min-height:48px}.focus-mode .panel-controls{gap:4px}.focus-mode .player-controls{min-height:58px}}
+
+
+/* Arrangement density selector. */
+.difficulty-control{display:flex;align-items:center;justify-content:flex-end;gap:5px;margin:0 0 12px;padding:7px 9px;border:1px solid #292f3d;border-radius:8px;background:#111620}
+.difficulty-control>span{margin-right:5px;color:#8e97aa;font:700 8px 'DM Mono',monospace;letter-spacing:.8px}
+.difficulty-control button{height:27px;padding:0 11px;border:1px solid #343b4b;border-radius:5px;background:#191f2b;color:#9ca5b7;font:700 8px 'DM Mono',monospace;letter-spacing:.6px;cursor:pointer;transition:background .15s,border-color .15s,color .15s}
+.difficulty-control button:hover{border-color:#7665ad;color:#e4dcff}
+.difficulty-control button.difficulty-active{border-color:#7968b7;background:#302747;color:#e5dcff;box-shadow:inset 0 0 0 1px #7968b733}
+@media(max-width:760px){.difficulty-control{justify-content:center;margin-bottom:8px}.difficulty-control>span{font-size:7px}.difficulty-control button{height:25px;padding:0 9px;font-size:7px}}
