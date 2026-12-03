@@ -880,6 +880,7 @@ function App() {
 
   useEffect(() => {
     const down = (event: KeyboardEvent) => {
+      if (event.code === 'AltLeft' || event.code === 'AltRight' || event.altKey) event.preventDefault();
       if (event.code === 'ShiftLeft' || event.code === 'ShiftRight') { setActiveKeyLayer(event.altKey ? 'alt' : 'shift'); return; }
       if (event.code === 'AltLeft' || event.code === 'AltRight') { setActiveKeyLayer('alt'); return; }
       if (event.repeat || event.metaKey) return;
