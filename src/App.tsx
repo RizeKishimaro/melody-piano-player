@@ -348,8 +348,10 @@ function App() {
   const judgedCount = totalHits + totalMisses;
   const accuracy = judgedCount ? Math.round(totalHits / judgedCount * 100) : 100;
   const currentNotes = useMemo(() => song ? visibleNotes({ ...song, notes: practiceNotes }, position) : [], [song, practiceNotes, position]);
-  // Render the complete 88-key piano at once: MIDI note 21 (A0) through 108 (C8).
-  const visibleKeys = Array.from({ length: HIGH - LOW + 1 }, (_, i) => LOW + i);
+  // Full layout renders A0–C8; Roblox layout renders only its mapped C2–C7 range.
+  const visibleKeys = keyboardLayout === 'roblox'
+    ? Array.from({ length: 61 }, (_, i) => 36 + i)
+    : Array.from({ length: HIGH - LOW + 1 }, (_, i) => LOW + i);
   const keyCount = visibleKeys.filter(n => !isBlack(n)).length;
   const whiteKeyWidth = 100 / keyCount;
   const blackKeyWidth = whiteKeyWidth * 0.62;
