@@ -3,7 +3,7 @@ import { Midi } from '@tonejs/midi';
 import { Piano } from 'd-piano';
 import * as Tone from 'tone';
 import {
-  AudioLines, ChevronDown, ChevronRight, CircleHelp, Clock3,
+  AudioLines, ChevronDown, ChevronRight, CircleHelp, Clock3, CircleDot, Square,
   FileMusic, Gauge, GraduationCap, Headphones, Keyboard, Music2, Pause, Play,
   Plus, RotateCcw, Settings2, SkipBack, SkipForward, Sparkles, Target,
   Volume2, VolumeX, X, Maximize2, Minimize2,
@@ -234,11 +234,50 @@ function parseMidi(buffer: ArrayBuffer, fileName: string): Song {
   };
 }
 
+function audioBufferToWav(buffer: AudioBuffer): Blob {
+  const channels = buffer.numberOfChannels;
+  const sampleRate = buffer.sampleRate;
+  const frames = buffer.length;
+  const bytesPerSample = 2;
+  const blockAlign = channels * bytesPerSample;
+  const dataSize = frames * blockAlign;
+  const wav = new ArrayBuffer(44 + dataSize);
+  const view = new DataView(wav);
+  const writeText = (offset: number, value: string) => {
+    for (let i = 0; i < value.length; i++) view.setUint8(offset + i, value.charCodeAt(i));
+  };
+  writeText(0, 'RIFF');
+  view.setUint32(4, 36 + dataSize, true);
+  writeText(8, 'WAVE');
+  writeText(12, 'fmt ');
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, channels, true);
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, sampleRate * blockAlign, true);
+  view.setUint16(32, blockAlign, true);
+  view.setUint16(34, 16, true);
+  writeText(36, 'data');
+  view.setUint32(40, dataSize, true);
+  const channelData = Array.from({ length: channels }, (_, channel) => buffer.getChannelData(channel));
+  let offset = 44;
+  for (let frame = 0; frame < frames; frame++) {
+    for (let channel = 0; channel < channels; channel++) {
+      const sample = Math.max(-1, Math.min(1, channelData[channel][frame]));
+      view.setInt16(offset, sample < 0 ? sample * 0x8000 : sample * 0x7fff, true);
+      offset += bytesPerSample;
+    }
+  }
+  return new Blob([wav], { type: 'audio/wav' });
+}
+
 function App() {
   const [song, setSong] = useState<Song | null>(null);
   const [mode, setMode] = useState<Mode>('follow');
   const [difficulty, setDifficulty] = useState<Difficulty>('normal');
   const [playing, setPlaying] = useState(false);
+  const [isRecording, setIsRecording] = useState(false);
+  const [recordingMessage, setRecordingMessage] = useState('');
   const [position, setPosition] = useState(0);
   const [guideIndex, setGuideIndex] = useState(0);
   const [hits, setHits] = useState<Record<number, HitState>>({});
@@ -268,6 +307,9 @@ function App() {
   const [soundfontUrl, setSoundfontUrl] = useState('https://d-buckner.github.io/salamander-piano/');
   const [customSoundfontUrl, setCustomSoundfontUrl] = useState('https://d-buckner.github.io/salamander-piano/');
   const fileInput = useRef<HTMLInputElement>(null);
+  const recorderRef = useRef<MediaRecorder | null>(null);
+  const recordingDestinationRef = useRef<MediaStreamAudioDestinationNode | null>(null);
+  const recordingChunksRef = useRef<Blob[]>([]);
   const synth = useRef<Tone.PolySynth | null>(null);
   const bandSynth = useRef<Tone.PolySynth | null>(null);
   const bassSynth = useRef<Tone.PolySynth | null>(null);
@@ -789,6 +831,80 @@ function App() {
     setHits(next);
   }, []);
 
+  const startWavRecording = useCallback(async () => {
+    if (recorderRef.current?.state === 'recording') return;
+    if (typeof MediaRecorder === 'undefined') {
+      setRecordingMessage('Audio recording is not supported in this browser');
+      return;
+    }
+    try {
+      await Tone.start();
+      const context = Tone.getContext().rawContext as AudioContext;
+      const destination = context.createMediaStreamDestination();
+      Tone.Destination.output.connect(destination);
+      recordingDestinationRef.current = destination;
+      recordingChunksRef.current = [];
+      const mimeType = ['audio/webm;codecs=opus', 'audio/ogg;codecs=opus', 'audio/webm', 'audio/ogg']
+        .find(type => MediaRecorder.isTypeSupported(type));
+      const recorder = mimeType
+        ? new MediaRecorder(destination.stream, { mimeType })
+        : new MediaRecorder(destination.stream);
+      recorderRef.current = recorder;
+      recorder.ondataavailable = event => {
+        if (event.data.size) recordingChunksRef.current.push(event.data);
+      };
+      recorder.onerror = () => {
+        setIsRecording(false);
+        setRecordingMessage('Recording failed. Please try again.');
+        Tone.Destination.output.disconnect(destination);
+        destination.stream.getTracks().forEach(track => track.stop());
+        recordingDestinationRef.current = null;
+        recorderRef.current = null;
+      };
+      recorder.onstop = async () => {
+        try {
+          const recordedBlob = new Blob(recordingChunksRef.current, { type: recorder.mimeType || 'audio/webm' });
+          if (!recordedBlob.size) throw new Error('No audio was captured');
+          const decoded = await context.decodeAudioData(await recordedBlob.arrayBuffer());
+          const wavBlob = audioBufferToWav(decoded);
+          const url = URL.createObjectURL(wavBlob);
+          const link = document.createElement('a');
+          link.href = url;
+          link.download = `melody-piano-recording-${new Date().toISOString().replace(/[:.]/g, '-')}.wav`;
+          document.body.appendChild(link);
+          link.click();
+          link.remove();
+          window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+          setRecordingMessage('WAV recording downloaded');
+        } catch (error) {
+          console.error('Could not export WAV recording', error);
+          setRecordingMessage('Could not convert recording to WAV in this browser');
+        } finally {
+          Tone.Destination.output.disconnect(destination);
+          destination.stream.getTracks().forEach(track => track.stop());
+          recordingDestinationRef.current = null;
+          recorderRef.current = null;
+          recordingChunksRef.current = [];
+        }
+      };
+      recorder.start(250);
+      setIsRecording(true);
+      setRecordingMessage('Recording piano output…');
+    } catch (error) {
+      console.error('Could not start audio recording', error);
+      setRecordingMessage('Could not start recording. Interact with the piano and try again.');
+    }
+  }, []);
+
+  const stopWavRecording = useCallback(() => {
+    const recorder = recorderRef.current;
+    if (recorder?.state === 'recording') {
+      setIsRecording(false);
+      setRecordingMessage('Preparing WAV download…');
+      recorder.stop();
+    }
+  }, []);
+
   const pressNote = useCallback(async (midi: number) => {
     if (midi < LOW || midi > HIGH || heldRef.current.has(midi)) return;
     heldRef.current.add(midi);
@@ -1099,8 +1215,9 @@ function App() {
             <div className="player-controls">
               <div className="player-left"><button className="icon-button" onClick={() => { resetSession(); }} title="Restart"><RotateCcw size={16} /></button><button className="icon-button" onClick={() => seek(position - 5)} title="Back five seconds"><SkipBack size={16} /></button><button className="play-button" onClick={togglePlayback} disabled={!song}>{playing ? <Pause size={19} fill="currentColor" /> : <Play size={19} fill="currentColor" />}</button><button className="icon-button" onClick={() => seek(position + 5)} title="Forward five seconds"><SkipForward size={16} /></button></div>
               <div className="timeline"><div className="timeline-track" onClick={e => { if (!song) return; const rect = e.currentTarget.getBoundingClientRect(); seek(((e.clientX - rect.left) / rect.width) * song.duration); }}><div className="timeline-fill" style={{ width: `${progress}%` }} /><div className="timeline-knob" style={{ left: `${progress}%` }} /></div><div className="timeline-labels"><span>{fmtTime(position)}</span><span>{fmtTime(song?.duration ?? 0)}</span></div></div>
-              <div className="player-right"><label className="speed-control"><Gauge size={14} /><select value={speed} onChange={e => setSpeed(Number(e.target.value))}><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1">1×</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option></select></label><button className="icon-button" onClick={() => setMuted(v => !v)}>{muted ? <VolumeX size={16} /> : <Volume2 size={16} />}</button></div>
+              <div className="player-right"><button className={`icon-button small ${isRecording ? 'recording-active' : ''}`} onClick={isRecording ? stopWavRecording : startWavRecording} title={isRecording ? 'Stop recording and download WAV' : 'Record piano output to WAV'} aria-label={isRecording ? 'Stop WAV recording' : 'Start WAV recording'}>{isRecording ? <Square size={14} fill="currentColor" /> : <CircleDot size={16} />}</button><label className="speed-control"><Gauge size={14} /><select value={speed} onChange={e => setSpeed(Number(e.target.value))}><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1">1×</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option></select></label><button className="icon-button" onClick={() => setMuted(v => !v)}>{muted ? <VolumeX size={16} /> : <Volume2 size={16} />}</button></div>
             </div>
+            {recordingMessage && <p className={`recording-status ${isRecording ? 'is-recording' : ''}`} role="status">{recordingMessage}</p>}
           </section>
 
           <div className="stats-row">
