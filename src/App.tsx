@@ -71,7 +71,7 @@ const ROBLOX_KEY_CODES = [
   'Digit1','Digit1','Digit2','Digit2','Digit3','Digit4','Digit4','Digit5','Digit5','Digit6','Digit6','Digit7',
   'Digit8','Digit8','Digit9','Digit9','Digit0','KeyQ','KeyQ','KeyW','KeyW','KeyE','KeyE','KeyR',
   'KeyT','KeyT','KeyY','KeyY','KeyU','KeyI','KeyI','KeyO','KeyO','KeyP','KeyP','KeyA',
-  'KeyS','KeyD','KeyD','KeyF','KeyG','KeyG','KeyH','KeyH','KeyJ','KeyJ','KeyK','KeyL',
+  'KeyS','KeyS','KeyD','KeyD','KeyF','KeyG','KeyG','KeyH','KeyH','KeyJ','KeyJ','KeyK','KeyL',
   'KeyL','KeyZ','KeyZ','KeyX','KeyC','KeyC','KeyV','KeyV','KeyB','KeyB','KeyN','KeyM',
 ] as const;
 const ROBLOX_KEY_LABELS: Record<string, [string, string?]> = {
@@ -1071,8 +1071,8 @@ function App() {
                 {visibleKeys.filter(n => isBlack(n)).map(midi => {
                   const prevWhite = visibleKeys.filter(n => !isBlack(n) && n < midi).length;
                   const active = pressed.has(midi) || tutorialMidi.has(midi);
-                  const map = keyboardMap.get(midi);
-                  return <button key={midi} title={`${noteName(midi)} · ${map ? keyLabel(map) : 'No keyboard mapping'}`} className={`piano-key black-key ${midi >= 48 && midi <= 83 ? 'core-key' : 'outer-key'} ${midi === 61 ? 'middle-c-sharp' : ''} ${active ? 'key-pressed' : ''} ${activeMidi.has(midi) ? 'key-target' : ''}`} style={{ left: `${prevWhite * whiteKeyWidth - blackKeyWidth / 2}%`, width: `${blackKeyWidth}%` }} onPointerDown={e => { e.preventDefault(); void pressNote(midi); }} onPointerUp={() => releaseNote(midi)} onPointerLeave={() => releaseNote(midi)}><span className="key-letter">{map ? keyLabel(map) : ''}</span></button>;
+                  const map = keyboardLayout === 'roblox' ? ROBLOX_BY_MIDI.get(midi)?.label : keyboardMap.get(midi) ? keyLabel(keyboardMap.get(midi)!) : undefined;
+                  return <button key={midi} title={`${noteName(midi)} · ${map ?? 'No keyboard mapping'}`} className={`piano-key black-key ${midi >= 48 && midi <= 83 ? 'core-key' : 'outer-key'} ${midi === 61 ? 'middle-c-sharp' : ''} ${active ? 'key-pressed' : ''} ${activeMidi.has(midi) ? 'key-target' : ''}`} style={{ left: `${prevWhite * whiteKeyWidth - blackKeyWidth / 2}%`, width: `${blackKeyWidth}%` }} onPointerDown={e => { e.preventDefault(); void pressNote(midi); }} onPointerUp={() => releaseNote(midi)} onPointerLeave={() => releaseNote(midi)}><span className="key-letter">{map ?? ''}</span></button>;
                 })}
               </div>
             </div>
