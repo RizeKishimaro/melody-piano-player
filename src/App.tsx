@@ -75,8 +75,17 @@ const ROBLOX_KEY_CODES = [
   'KeyL','KeyZ','KeyZ','KeyX','KeyC','KeyC','KeyV','KeyV','KeyB','KeyB','KeyN','KeyM',
 ] as const;
 const ROBLOX_KEY_LABELS: Record<string, [string, string?]> = {
-  Digit1:['1','!'],Digit2:['2','@'],Digit3:['3'],Digit4:['4','
-
+  Digit1: ['1', '!'], Digit2: ['2', '@'], Digit3: ['3'], Digit4: ['4', '$'],
+  Digit5: ['5', '%'], Digit6: ['6', '^'], Digit7: ['7'], Digit8: ['8', '*'],
+  Digit9: ['9', '('], Digit0: ['0'],
+  KeyQ: ['q', 'Q'], KeyW: ['w', 'W'], KeyE: ['e', 'E'], KeyR: ['r'],
+  KeyT: ['t', 'T'], KeyY: ['y', 'Y'], KeyU: ['u'], KeyI: ['i', 'I'],
+  KeyO: ['o', 'O'], KeyP: ['p', 'P'], KeyA: ['a'], KeyS: ['s', 'S'],
+  KeyD: ['d', 'D'], KeyF: ['f'], KeyG: ['g', 'G'], KeyH: ['h', 'H'],
+  KeyJ: ['j', 'J'], KeyK: ['k'], KeyL: ['l', 'L'], KeyZ: ['z', 'Z'],
+  KeyX: ['x'], KeyC: ['c', 'C'], KeyV: ['v', 'V'], KeyB: ['b', 'B'],
+  KeyN: ['n'], KeyM: ['m'],
+};
 const toneNoteName = (midi: number) => {
   const names = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
   return names[midi % 12] + (Math.floor(midi / 12) - 1);
