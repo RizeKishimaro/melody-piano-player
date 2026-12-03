@@ -1026,18 +1026,18 @@ function App() {
               </div>
             </div>
             <div className="piano-keyboard">
-              <div className="piano-range"><span>{FULL 88-KEY INPUT · A0 — C8}</span><span className="core-range-rail"><i /> {NO MODIFIERS · PRESS ANY MAPPED KEY}</span></div>
+              <div className="piano-range"><span>FULL 88-KEY INPUT · A0 — C8</span><span className="core-range-rail"><i /> NO MODIFIERS · PRESS ANY MAPPED KEY</span></div>
               <div className="keys">
                 {visibleKeys.filter(n => !isBlack(n)).map(midi => {
                   const active = pressed.has(midi) || tutorialMidi.has(midi);
                   const map = keyboardMap.get(midi);
-                  return <button key={midi} title={`${noteName(midi)} · ${map ? `${}${keyLabel(map)}` : 'No keyboard mapping'}`} className={`piano-key white-key ${midi >= 48 && midi <= 83 ? 'core-key' : 'outer-key'} ${midi === 60 ? 'middle-c-key' : ''} ${active ? 'key-pressed' : ''} ${activeMidi.has(midi) ? 'key-target' : ''}`} style={{ width: `${whiteKeyWidth}%` }} onPointerDown={e => { e.preventDefault(); void pressNote(midi); }} onPointerUp={() => releaseNote(midi)} onPointerLeave={() => releaseNote(midi)}><span className="key-note">{noteName(midi)}</span><span className="key-letter">{map ? `${}${keyLabel(map)}` : ''}</span></button>;
+                  return <button key={midi} title={`${noteName(midi)} · ${map ? keyLabel(map) : 'No keyboard mapping'}`} className={`piano-key white-key ${midi >= 48 && midi <= 83 ? 'core-key' : 'outer-key'} ${midi === 60 ? 'middle-c-key' : ''} ${active ? 'key-pressed' : ''} ${activeMidi.has(midi) ? 'key-target' : ''}`} style={{ width: `${whiteKeyWidth}%` }} onPointerDown={e => { e.preventDefault(); void pressNote(midi); }} onPointerUp={() => releaseNote(midi)} onPointerLeave={() => releaseNote(midi)}><span className="key-note">{noteName(midi)}</span><span className="key-letter">{map ? ${keyLabel(map)} : ''}</span></button>;
                 })}
                 {visibleKeys.filter(n => isBlack(n)).map(midi => {
                   const prevWhite = visibleKeys.filter(n => !isBlack(n) && n < midi).length;
                   const active = pressed.has(midi) || tutorialMidi.has(midi);
                   const map = keyboardMap.get(midi);
-                  return <button key={midi} title={`${noteName(midi)} · ${map ? `${}${keyLabel(map)}` : 'No keyboard mapping'}`} className={`piano-key black-key ${midi >= 48 && midi <= 83 ? 'core-key' : 'outer-key'} ${midi === 61 ? 'middle-c-sharp' : ''} ${active ? 'key-pressed' : ''} ${activeMidi.has(midi) ? 'key-target' : ''}`} style={{ left: `${prevWhite * whiteKeyWidth - blackKeyWidth / 2}%`, width: `${blackKeyWidth}%` }} onPointerDown={e => { e.preventDefault(); void pressNote(midi); }} onPointerUp={() => releaseNote(midi)} onPointerLeave={() => releaseNote(midi)}><span className="key-letter">{map ? `${}${keyLabel(map)}` : ''}</span></button>;
+                  return <button key={midi} title={`${noteName(midi)} · ${map ? keyLabel(map) : 'No keyboard mapping'}`} className={`piano-key black-key ${midi >= 48 && midi <= 83 ? 'core-key' : 'outer-key'} ${midi === 61 ? 'middle-c-sharp' : ''} ${active ? 'key-pressed' : ''} ${activeMidi.has(midi) ? 'key-target' : ''}`} style={{ left: `${prevWhite * whiteKeyWidth - blackKeyWidth / 2}%`, width: `${blackKeyWidth}%` }} onPointerDown={e => { e.preventDefault(); void pressNote(midi); }} onPointerUp={() => releaseNote(midi)} onPointerLeave={() => releaseNote(midi)}><span className="key-letter">{map ? ${keyLabel(map)} : ''}</span></button>;
                 })}
               </div>
             </div>
