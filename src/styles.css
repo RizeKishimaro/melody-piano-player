@@ -151,3 +151,8 @@
 .difficulty-control button:hover{border-color:#7665ad;color:#e4dcff}
 .difficulty-control button.difficulty-active{border-color:#7968b7;background:#302747;color:#e5dcff;box-shadow:inset 0 0 0 1px #7968b733}
 @media(max-width:760px){.difficulty-control{justify-content:center;margin-bottom:8px}.difficulty-control>span{font-size:7px}.difficulty-control button{height:25px;padding:0 9px;font-size:7px}}
+
+.recording-active{color:#ff7777!important;border-color:#a94755!important;background:#351a23!important;animation:recording-pulse 1.2s ease-in-out infinite}
+.recording-status{margin:7px 0 0;color:#929bad;font:600 10px 'DM Mono',monospace;letter-spacing:.3px;text-align:right}
+.recording-status.is-recording{color:#ff8585}
+@keyframes recording-pulse{50%{box-shadow:0 0 0 4px #e65a6422}}
