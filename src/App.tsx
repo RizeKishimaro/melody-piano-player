@@ -91,8 +91,8 @@ const addKeyBank = (codes: readonly string[], layer: KeyLayer, startMidi: number
     mappedMidi.set(`${layer}:${code}`, midi);
   });
 };
-addKeyBank(LETTER_KEYS, 'base', 21);   // A0–G2
-addKeyBank(LETTER_KEYS, 'shift', 47);  // B2–A4
+addKeyBank(LETTER_KEYS, 'base', 21);   // A0–A♯1
+addKeyBank(LETTER_KEYS, 'shift', 47);  // B1–C5
 addKeyBank(LETTER_KEYS, 'alt', 73);    // C#5–C7
 addKeyBank(SYMBOL_KEYS, 'symbols', 99); // C#7–C8
 
@@ -905,10 +905,10 @@ function App() {
   };
 
   const keyMapRows = useMemo(() => [
-    { label: 'LETTERS · A0–G2', layer: 'base' as KeyLayer, keys: LETTER_KEYS, startMidi: 21 },
-    { label: 'SHIFT + LETTERS · B2–A4', layer: 'shift' as KeyLayer, keys: LETTER_KEYS, startMidi: 47 },
-    { label: 'ALT + LETTERS · C♯5–C7', layer: 'alt' as KeyLayer, keys: LETTER_KEYS, startMidi: 73 },
-    { label: 'NEARBY SYMBOLS · C♯7–C8', layer: 'symbols' as KeyLayer, keys: SYMBOL_KEYS, startMidi: 99 },
+    { label: 'LETTERS · A0–A♯1', layer: 'base' as KeyLayer, keys: LETTER_KEYS, startMidi: 21 },
+    { label: 'SHIFT + LETTERS · B1–C5', layer: 'shift' as KeyLayer, keys: LETTER_KEYS, startMidi: 47 },
+    { label: 'ALT + LETTERS · C♯5–D7', layer: 'alt' as KeyLayer, keys: LETTER_KEYS, startMidi: 73 },
+    { label: 'NEARBY SYMBOLS · D♯7–C8', layer: 'symbols' as KeyLayer, keys: SYMBOL_KEYS, startMidi: 99 },
   ].map(row => ({
     ...row,
     notes: row.keys.map((code, offset) => ({ code, midi: row.startMidi + offset })),
