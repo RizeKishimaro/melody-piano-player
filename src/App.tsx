@@ -735,7 +735,7 @@ function App() {
       Tone.Transport.stop();
       Tone.Transport.cancel(0);
       Tone.Transport.seconds = from;
-      song?.allNotes.forEach(note => {
+      practiceAllNotes.forEach(note => {
         const role = trackRoles[note.trackId] ?? song.tracks.find(track => track.id === note.trackId)?.defaultRole;
         if (role === 'band' && note.time >= from && note.time < to) {
           Tone.Transport.schedule(audioTime => playBackingNote(note, audioTime), note.time);
@@ -763,7 +763,7 @@ function App() {
       if (next < to) rafRef.current = requestAnimationFrame(tick);
     };
     rafRef.current = requestAnimationFrame(tick);
-  }, [song, trackRoles, playBackingNote, speed]);
+  }, [song, practiceAllNotes, trackRoles, playBackingNote, speed]);
 
   const markHit = useCallback((noteId: number, state: HitState) => {
     const next = { ...hitsRef.current, [noteId]: state };
