@@ -302,12 +302,7 @@ function App() {
   const accuracy = judgedCount ? Math.round(totalHits / judgedCount * 100) : 100;
   const currentNotes = useMemo(() => song ? visibleNotes(song, position) : [], [song, position]);
   // Render the complete 88-key piano at once: MIDI note 21 (A0) through 108 (C8).
-  const allPianoKeys = Array.from({ length: HIGH - LOW + 1 }, (_, i) => LOW + i);
-  const visibleKeys = activeKeyLayer === 'shift'
-    ? allPianoKeys.filter(n => n >= 47 && n <= 72)
-    : activeKeyLayer === 'alt'
-      ? allPianoKeys.filter(n => n >= 73 && n <= 98)
-      : allPianoKeys;
+  const visibleKeys = Array.from({ length: HIGH - LOW + 1 }, (_, i) => LOW + i);
   const keyCount = visibleKeys.filter(n => !isBlack(n)).length;
 
   useEffect(() => {
@@ -1033,7 +1028,7 @@ function App() {
               </div>
             </div>
             <div className="piano-keyboard">
-              <div className="piano-range"><span>{activeKeyLayer === 'shift' ? 'SHIFT LAYER · B1 — C5' : activeKeyLayer === 'alt' ? 'ALT LAYER · C♯5 — D7' : 'FULL 88-KEY PIANO · A0 — C8'}</span><span className="core-range-rail"><i /> {activeKeyLayer ? `${activeKeyLayer.toUpperCase()} KEYS · RELEASE TO RESTORE` : 'CORE RANGE · C3–B5 · MIDDLE C = C4'}</span></div>
+              <div className="piano-range"><span>{activeKeyLayer === 'shift' ? 'SHIFT INPUT · B1 — C5' : activeKeyLayer === 'alt' ? 'ALT INPUT · C♯5 — D7' : 'FULL 88-KEY PIANO · A0 — C8'}</span><span className="core-range-rail"><i /> {activeKeyLayer ? `${activeKeyLayer.toUpperCase()} KEYS HIGHLIGHTED` : 'CORE RANGE · C3–B5 · MIDDLE C = C4'}</span></div>
               <div className="keys">
                 {visibleKeys.filter(n => !isBlack(n)).map(midi => {
                   const active = pressed.has(midi) || tutorialMidi.has(midi);
