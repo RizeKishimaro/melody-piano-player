@@ -307,9 +307,11 @@ function App() {
   const [soundfontUrl, setSoundfontUrl] = useState('https://d-buckner.github.io/salamander-piano/');
   const [customSoundfontUrl, setCustomSoundfontUrl] = useState('https://d-buckner.github.io/salamander-piano/');
   const fileInput = useRef<HTMLInputElement>(null);
-  const recorderRef = useRef<MediaRecorder | null>(null);
-  const recordingDestinationRef = useRef<MediaStreamAudioDestinationNode | null>(null);
-  const recordingChunksRef = useRef<Blob[]>([]);
+  const recordingProcessorRef = useRef<ScriptProcessorNode | null>(null);
+  const recordingSilentGainRef = useRef<GainNode | null>(null);
+  const recordingChunksRef = useRef<Float32Array[][]>([]);
+  const recordingFrameCountRef = useRef(0);
+  const recordingChannelCountRef = useRef(2);
   const synth = useRef<Tone.PolySynth | null>(null);
   const bandSynth = useRef<Tone.PolySynth | null>(null);
   const bassSynth = useRef<Tone.PolySynth | null>(null);
@@ -832,76 +834,79 @@ function App() {
   }, []);
 
   const startWavRecording = useCallback(async () => {
-    if (recorderRef.current?.state === 'recording') return;
-    if (typeof MediaRecorder === 'undefined') {
-      setRecordingMessage('Audio recording is not supported in this browser');
-      return;
-    }
+    if (recordingProcessorRef.current) return;
     try {
       await Tone.start();
       const context = Tone.getContext().rawContext as AudioContext;
-      const destination = context.createMediaStreamDestination();
-      Tone.Destination.output.connect(destination);
-      recordingDestinationRef.current = destination;
-      recordingChunksRef.current = [];
-      const mimeType = ['audio/webm;codecs=opus', 'audio/ogg;codecs=opus', 'audio/webm', 'audio/ogg']
-        .find(type => MediaRecorder.isTypeSupported(type));
-      const recorder = mimeType
-        ? new MediaRecorder(destination.stream, { mimeType })
-        : new MediaRecorder(destination.stream);
-      recorderRef.current = recorder;
-      recorder.ondataavailable = event => {
-        if (event.data.size) recordingChunksRef.current.push(event.data);
-      };
-      recorder.onerror = () => {
-        setIsRecording(false);
-        setRecordingMessage('Recording failed. Please try again.');
-        Tone.Destination.output.disconnect(destination);
-        destination.stream.getTracks().forEach(track => track.stop());
-        recordingDestinationRef.current = null;
-        recorderRef.current = null;
-      };
-      recorder.onstop = async () => {
-        try {
-          const recordedBlob = new Blob(recordingChunksRef.current, { type: recorder.mimeType || 'audio/webm' });
-          if (!recordedBlob.size) throw new Error('No audio was captured');
-          const decoded = await context.decodeAudioData(await recordedBlob.arrayBuffer());
-          const wavBlob = audioBufferToWav(decoded);
-          const url = URL.createObjectURL(wavBlob);
-          const link = document.createElement('a');
-          link.href = url;
-          link.download = `melody-piano-recording-${new Date().toISOString().replace(/[:.]/g, '-')}.wav`;
-          document.body.appendChild(link);
-          link.click();
-          link.remove();
-          window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-          setRecordingMessage('WAV recording downloaded');
-        } catch (error) {
-          console.error('Could not export WAV recording', error);
-          setRecordingMessage('Could not convert recording to WAV in this browser');
-        } finally {
-          Tone.Destination.output.disconnect(destination);
-          destination.stream.getTracks().forEach(track => track.stop());
-          recordingDestinationRef.current = null;
-          recorderRef.current = null;
-          recordingChunksRef.current = [];
+      const processor = context.createScriptProcessor(4096, 2, 2);
+      const silentGain = context.createGain();
+      silentGain.gain.value = 0;
+      recordingChunksRef.current = [[], []];
+      recordingFrameCountRef.current = 0;
+      recordingChannelCountRef.current = 2;
+      processor.onaudioprocess = event => {
+        const channels = Math.min(event.inputBuffer.numberOfChannels, 2);
+        recordingChannelCountRef.current = channels;
+        for (let channel = 0; channel < channels; channel++) {
+          recordingChunksRef.current[channel].push(new Float32Array(event.inputBuffer.getChannelData(channel)));
         }
+        recordingFrameCountRef.current += event.inputBuffer.length;
       };
-      recorder.start(250);
+      Tone.Destination.output.connect(processor);
+      processor.connect(silentGain);
+      silentGain.connect(context.destination);
+      recordingProcessorRef.current = processor;
+      recordingSilentGainRef.current = silentGain;
       setIsRecording(true);
-      setRecordingMessage('Recording piano output…');
+      setRecordingMessage('Recording uncompressed WAV audio…');
     } catch (error) {
-      console.error('Could not start audio recording', error);
+      console.error('Could not start WAV recording', error);
       setRecordingMessage('Could not start recording. Interact with the piano and try again.');
     }
   }, []);
 
   const stopWavRecording = useCallback(() => {
-    const recorder = recorderRef.current;
-    if (recorder?.state === 'recording') {
-      setIsRecording(false);
-      setRecordingMessage('Preparing WAV download…');
-      recorder.stop();
+    const processor = recordingProcessorRef.current;
+    const silentGain = recordingSilentGainRef.current;
+    if (!processor) return;
+    setIsRecording(false);
+    setRecordingMessage('Preparing WAV download…');
+    processor.onaudioprocess = null;
+    processor.disconnect();
+    silentGain?.disconnect();
+    const context = Tone.getContext().rawContext as AudioContext;
+    const channels = recordingChannelCountRef.current;
+    const frames = recordingFrameCountRef.current;
+    try {
+      if (!frames) throw new Error('No audio frames were captured');
+      const audio = context.createBuffer(channels, frames, context.sampleRate);
+      for (let channel = 0; channel < channels; channel++) {
+        const target = audio.getChannelData(channel);
+        let offset = 0;
+        for (const chunk of recordingChunksRef.current[channel]) {
+          target.set(chunk.subarray(0, Math.min(chunk.length, frames - offset)), offset);
+          offset += chunk.length;
+          if (offset >= frames) break;
+        }
+      }
+      const wavBlob = audioBufferToWav(audio);
+      const url = URL.createObjectURL(wavBlob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `melody-piano-recording-${new Date().toISOString().replace(/[:.]/g, '-')}.wav`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setRecordingMessage('WAV recording downloaded');
+    } catch (error) {
+      console.error('Could not export WAV recording', error);
+      setRecordingMessage('Could not create WAV recording');
+    } finally {
+      recordingChunksRef.current = [];
+      recordingFrameCountRef.current = 0;
+      recordingProcessorRef.current = null;
+      recordingSilentGainRef.current = null;
     }
   }, []);
 
