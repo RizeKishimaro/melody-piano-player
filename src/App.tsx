@@ -219,6 +219,7 @@ function App() {
   const [muted, setMuted] = useState(false);
   const [echoEnabled, setEchoEnabled] = useState(true);
   const [sustainPedal, setSustainPedal] = useState(false);
+  const [autoPedal, setAutoPedal] = useState(false);
   const [audioStatus, setAudioStatus] = useState('Preparing grand piano…');
   const [message, setMessage] = useState('Load a MIDI file to begin your session');
   const [speed, setSpeed] = useState(1);
@@ -784,7 +785,7 @@ function App() {
             Tone.Transport.schedule(audioTime => playBackingNote(note, audioTime), note.time);
           }
         });
-        song.pedalEvents.forEach(event => {
+        if (autoPedal) song.pedalEvents.forEach(event => {
           if (event.time >= positionRef.current - 0.025) {
             Tone.Transport.schedule(audioTime => {
               if (event.value >= 0.5) piano.current?.pedalDown({ time: audioTime });
@@ -814,7 +815,7 @@ function App() {
       const next = offsetAtStart.current + ((performance.now() - startedAt.current) / 1000) * speed;
       const clamped = Math.min(song.duration, next);
       // Audio events are scheduled on Tone.Transport above; this loop only paints UI state.
-      if (mode === 'score' || mode === 'tutorial') {
+      if (autoPedal && (mode === 'score' || mode === 'tutorial')) {
         while (pedalIndexRef.current < song.pedalEvents.length && song.pedalEvents[pedalIndexRef.current].time <= clamped) {
           const pedal = song.pedalEvents[pedalIndexRef.current++];
           if (pedal.time >= previous - 0.025) setSustainPedal(pedal.value >= 0.5);
@@ -836,7 +837,7 @@ function App() {
       rafRef.current = requestAnimationFrame(tick);
     };
     rafRef.current = requestAnimationFrame(tick);
-  }, [song, mode, speed, markHit, stopClock, shapeVelocity, trackRoles, playBackingNote]);
+  }, [song, mode, speed, markHit, stopClock, shapeVelocity, trackRoles, playBackingNote, autoPedal]);
 
   const togglePlayback = useCallback(() => {
     if (!song) return;
@@ -889,9 +890,11 @@ function App() {
       judgementIndexRef.current = lowerBound(song.notes, value - 0.25);
       pedalIndexRef.current = song.pedalEvents.findIndex(event => event.time >= value);
       if (pedalIndexRef.current < 0) pedalIndexRef.current = song.pedalEvents.length;
-      const pedalHeld = (song.pedalEvents.slice(0, pedalIndexRef.current).at(-1)?.value ?? 0) >= 0.5;
-      if (pedalHeld) piano.current?.pedalDown(); else piano.current?.pedalUp();
-      setSustainPedal(pedalHeld);
+      if (autoPedal) {
+        const pedalHeld = (song.pedalEvents.slice(0, pedalIndexRef.current).at(-1)?.value ?? 0) >= 0.5;
+        if (pedalHeld) piano.current?.pedalDown(); else piano.current?.pedalUp();
+        setSustainPedal(pedalHeld);
+      }
     }
     if (mode === 'follow' && song) {
       const index = noteGroup.findIndex(group => group[0].time >= value);
@@ -971,7 +974,7 @@ function App() {
           <section className="piano-panel">
             <div className="panel-toolbar">
               <div className="track-title"><div className="track-dot" /><div><strong>{song?.name ?? 'Waiting for a MIDI file'}</strong><span>{song ? message : 'Load a MIDI file to see notes fall in real time'}</span></div></div>
-              <div className="panel-controls"><label className="tone-preset-control" title="Choose piano tone"><span>TONE</span><select aria-label="Piano tone preset" value={tonePreset} onChange={e => setTonePreset(e.target.value as TonePreset)}><option value="warm-grand">Warm Grand</option><option value="electro-swing">Electro Swing</option></select></label><button className={`pedal-toggle ${sustainPedal ? 'pedal-on' : ''}`} onClick={() => { const next = !sustainPedal; setSustainPedal(next); if (next) piano.current?.pedalDown(); else piano.current?.pedalUp(); }} title="Toggle sustain pedal"><span>PEDAL</span></button><button className={`echo-toggle ${echoEnabled ? 'echo-on' : ''}`} onClick={() => setEchoEnabled(v => !v)} title={echoEnabled ? 'Turn off sustain echo' : 'Turn on sustain echo'}><AudioLines size={13} /><span>ECHO</span></button><label className="echo-level" title="Echo amount"><input aria-label="Reverb amount" type="range" min="0" max="100" value={reverbAmount} onChange={e => setReverbAmount(Number(e.target.value))} /><span>{reverbAmount}%</span></label><span className="audio-status">{audioStatus}</span><span className="mono">{fmtTime(position)} <i>/</i> {fmtTime(song?.duration ?? 0)}</span><button className="icon-button small" onClick={() => setMuted(v => !v)}>{muted ? <VolumeX size={15} /> : <Volume2 size={15} />}</button></div>
+              <div className="panel-controls"><label className="tone-preset-control" title="Choose piano tone"><span>TONE</span><select aria-label="Piano tone preset" value={tonePreset} onChange={e => setTonePreset(e.target.value as TonePreset)}><option value="warm-grand">Warm Grand</option><option value="electro-swing">Electro Swing</option></select></label><button className={`pedal-toggle ${sustainPedal ? 'pedal-on' : ''}`} onClick={() => { const next = !sustainPedal; setSustainPedal(next); if (next) piano.current?.pedalDown(); else piano.current?.pedalUp(); }} title="Toggle sustain pedal"><span>PEDAL</span></button><button className={`echo-toggle ${autoPedal ? 'echo-on' : ''}`} onClick={() => { const next = !autoPedal; setAutoPedal(next); if (next && song) { const index = song.pedalEvents.findIndex(event => event.time >= positionRef.current); const prior = index < 0 ? song.pedalEvents.at(-1) : song.pedalEvents[index - 1]; const held = (prior?.value ?? 0) >= 0.5; setSustainPedal(held); if (held) piano.current?.pedalDown(); else piano.current?.pedalUp(); } }} title={autoPedal ? "MIDI pedal automation is on; click for manual control" : "Manual pedal control; click to follow MIDI pedal events"}><span>{autoPedal ? "PEDAL AUTO" : "PEDAL MANUAL"}</span></button><button className={`echo-toggle ${echoEnabled ? 'echo-on' : ''}`} onClick={() => setEchoEnabled(v => !v)} title={echoEnabled ? 'Turn off sustain echo' : 'Turn on sustain echo'}><AudioLines size={13} /><span>ECHO</span></button><label className="echo-level" title="Echo amount"><input aria-label="Reverb amount" type="range" min="0" max="100" value={reverbAmount} onChange={e => setReverbAmount(Number(e.target.value))} /><span>{reverbAmount}%</span></label><span className="audio-status">{audioStatus}</span><span className="mono">{fmtTime(position)} <i>/</i> {fmtTime(song?.duration ?? 0)}</span><button className="icon-button small" onClick={() => setMuted(v => !v)}>{muted ? <VolumeX size={15} /> : <Volume2 size={15} />}</button></div>
             </div>
             <div className="roll-wrap">
               <div className="roll-grid">
