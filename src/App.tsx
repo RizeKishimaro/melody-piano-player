@@ -52,11 +52,16 @@ const GM_INSTRUMENTS = [
   'bird_tweet','telephone_ring','helicopter','applause','gunshot',
 ] as const;
 const WHITE_PITCHES = new Set([0, 2, 4, 5, 7, 9, 11]);
-const GAMER_KEY_ROWS = [
-  { label: 'HOME ROW · C4–B4', root: 60, keys: ['KeyA','KeyW','KeyS','KeyE','KeyD','KeyF','KeyT','KeyG','KeyY','KeyH','KeyU','KeyJ'] },
-  { label: 'UPPER ROW · C5–B5', root: 72, keys: ['KeyK','KeyO','KeyL','KeyP','Semicolon','BracketLeft','Quote','BracketRight','KeyZ','KeyX','KeyC','KeyV'] },
+const LETTER_KEYS = [
+  'KeyQ','KeyW','KeyE','KeyR','KeyT','KeyY','KeyU','KeyI','KeyO','KeyP',
+  'KeyA','KeyS','KeyD','KeyF','KeyG','KeyH','KeyJ','KeyK','KeyL',
+  'KeyZ','KeyX','KeyC','KeyV','KeyB','KeyN','KeyM',
 ] as const;
-type KeyLayer = 'base';
+const SYMBOL_KEYS = [
+  'Backquote','Minus','Equal','BracketLeft','BracketRight',
+  'Backslash','Semicolon','Quote','Comma','Period',
+] as const;
+type KeyLayer = 'base' | 'shift' | 'alt' | 'symbols';
 type KeyBinding = { code: string; layer: KeyLayer };
 
 const toneNoteName = (midi: number) => {
@@ -76,16 +81,20 @@ const keyLabel = (code: string) => {
   const map: Record<string, string> = { Semicolon: ';', Quote: "'", Comma: ',', Period: '.', Slash: '/', Minus: '-', Equal: '=', BracketLeft: '[', BracketRight: ']', Backslash: '\\', Backquote: '`' };
   return map[code] ?? code.replace('Key', '').replace('Digit', '');
 };
-// Gamer layout: chromatic notes run left-to-right across two familiar keyboard rows.
+// Cover all 88 piano notes using letter keys, Shift/Alt banks, then nearby punctuation.
 const keyboardMap = new Map<number, KeyBinding>();
 const mappedMidi = new Map<string, number>();
-GAMER_KEY_ROWS.forEach(row => {
-  row.keys.forEach((code, offset) => {
-    const midi = row.root + offset;
-    keyboardMap.set(midi, { code, layer: 'base' });
-    mappedMidi.set(`base:${code}`, midi);
+const addKeyBank = (codes: readonly string[], layer: KeyLayer, startMidi: number) => {
+  codes.forEach((code, index) => {
+    const midi = startMidi + index;
+    keyboardMap.set(midi, { code, layer });
+    mappedMidi.set(`${layer}:${code}`, midi);
   });
-});
+};
+addKeyBank(LETTER_KEYS, 'base', 21);   // A0–G2
+addKeyBank(LETTER_KEYS, 'shift', 47);  // B2–A4
+addKeyBank(LETTER_KEYS, 'alt', 73);    // C#5–C7
+addKeyBank(SYMBOL_KEYS, 'symbols', 99); // C#7–C8
 
 function lowerBound(notes: NoteEvent[], time: number): number {
   let low = 0;
@@ -839,8 +848,9 @@ function App() {
       if (event.target instanceof HTMLElement && ['INPUT', 'TEXTAREA', 'SELECT'].includes(event.target.tagName)) return;
       if (event.code === 'Space' && !event.ctrlKey && !event.altKey && !event.shiftKey) { event.preventDefault(); togglePlayback(); return; }
       if (event.code === 'Escape') { stopClock(); return; }
-      if (event.ctrlKey || event.altKey || event.shiftKey) return;
-      const midi = mappedMidi.get(`base:${event.code}`);
+      const layer: KeyLayer = event.altKey ? 'alt' : event.shiftKey ? 'shift' : SYMBOL_KEYS.includes(event.code as typeof SYMBOL_KEYS[number]) ? 'symbols' : 'base';
+      if (event.ctrlKey || event.metaKey) return;
+      const midi = mappedMidi.get(`${layer}:${event.code}`);
       if (midi !== undefined) { event.preventDefault(); pressedCodesRef.current.set(event.code, midi); void pressNote(midi); }
     };
     const up = (event: KeyboardEvent) => {
@@ -894,9 +904,14 @@ function App() {
     if (next === 'follow') { setGuideIndex(0); guideIndexRef.current = 0; seek(0); }
   };
 
-  const keyMapRows = useMemo(() => GAMER_KEY_ROWS.map(row => ({
-    label: row.label,
-    notes: row.keys.map((code, offset) => ({ code, midi: row.root + offset })),
+  const keyMapRows = useMemo(() => [
+    { label: 'LETTERS · A0–G2', layer: 'base' as KeyLayer, keys: LETTER_KEYS, startMidi: 21 },
+    { label: 'SHIFT + LETTERS · B2–A4', layer: 'shift' as KeyLayer, keys: LETTER_KEYS, startMidi: 47 },
+    { label: 'ALT + LETTERS · C♯5–C7', layer: 'alt' as KeyLayer, keys: LETTER_KEYS, startMidi: 73 },
+    { label: 'NEARBY SYMBOLS · C♯7–C8', layer: 'symbols' as KeyLayer, keys: SYMBOL_KEYS, startMidi: 99 },
+  ].map(row => ({
+    ...row,
+    notes: row.keys.map((code, offset) => ({ code, midi: row.startMidi + offset })),
   })), []);
 
   const progress = song ? Math.min(100, (position / Math.max(song.duration, 1)) * 100) : 0;
@@ -1027,7 +1042,7 @@ function App() {
               </select>
             </div>) : <p>No track data available</p>}
             <p className="mixer-note">Piano tracks alone appear in Follow Along and Score Mode. Override any track role here.</p></section>}
-          {showMap && <section className="keymap-panel"><div className="keymap-header"><div><div className="eyebrow">FULL RANGE INPUT</div><h3>Laptop keyboard map</h3><p>Two chromatic octaves across familiar gaming keyboard rows. No modifier keys required.</p></div><button className="icon-button" onClick={() => setShowMap(false)}><X size={17} /></button></div>{keyMapRows.map((row, index) => <div className="keymap-row" key={index}><span className="layer-label">{row.label}</span><div className="keymap-keys">{row.notes.map(item => <div className="keymap-key" key={item.code}><kbd>{keyLabel(item.code)}</kbd><span>{noteName(item.midi)}</span></div>)}</div></div>)}<p className="keymap-hint">Use A/W/S/E/D/F/T/G/Y/H/U/J for C4–B4, then K/O/L/P/; / [ / ' / ] / Z / X / C / V for C5–B5. Hold multiple keys to play chords.</p></section>}
+          {showMap && <section className="keymap-panel"><div className="keymap-header"><div><div className="eyebrow">FULL RANGE INPUT</div><h3>Laptop keyboard map</h3><p>Full 88-key range: letters, Shift + letters, Alt + letters, then nearby punctuation.</p></div><button className="icon-button" onClick={() => setShowMap(false)}><X size={17} /></button></div>{keyMapRows.map((row, index) => <div className="keymap-row" key={index}><span className="layer-label">{row.label}</span><div className="keymap-keys">{row.notes.map(item => <div className="keymap-key" key={item.code}><kbd>{row.layer === 'shift' ? '⇧ ' : row.layer === 'alt' ? 'Alt + ' : ''}{keyLabel(item.code)}</kbd><span>{noteName(item.midi)}</span></div>)}</div></div>)}<p className="keymap-hint">Use QWERTY letter keys for the first bank, hold Shift for the next bank, Alt for the third bank, and use nearby punctuation keys for the final ten notes. You can hold multiple notes together to play chords.</p></section>}
           <footer><span>MELODY PIANO STUDIO <i>·</i> LOCAL MIDI ENGINE</span><span><CircleHelp size={13} /> Press <kbd>SPACE</kbd> to play / pause</span></footer>
         </section>
       </div>
